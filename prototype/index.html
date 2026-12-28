@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>拾语 · 高保真原型（Windows 原生桌面的视觉与交互基准）</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- SVG sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3h10a3 3 0 0 1 3 3v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 19a2 2 0 0 0 2 2h13v-2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06A2 2 0 1 1 7.03 4.14l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09c0 .68.4 1.3 1.03 1.56.62.25 1.33.12 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.63.88 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.7 7-6.6 0-2.9-1.6-4.7-3.3-6.4-.7-.7-1.1-1.6-1.2-2.6-1.7.9-2.6 2.3-2.7 4.1-1-.6-1.6-1.5-1.8-2.7C7.6 9.7 5 12.2 5 15.4 5 19.3 8 22 12 22z" fill="currentColor"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">拾</div>
+        <div>
+          <div class="brand-name">拾语</div>
+          <div class="brand-sub">碎片时间 · 拾语成章</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-screen="dashboard"><svg class="icon"><use href="#i-home"/></svg><span>首页</span></button>
+        <button class="nav-item" data-screen="study"><svg class="icon"><use href="#i-cards"/></svg><span>学习</span></button>
+        <button class="nav-item" data-screen="wordbooks"><svg class="icon"><use href="#i-book"/></svg><span>词书</span></button>
+        <button class="nav-item" data-screen="ai"><svg class="icon"><use href="#i-spark"/></svg><span>AI 助手</span></button>
+        <button class="nav-item" data-screen="stats"><svg class="icon"><use href="#i-chart"/></svg><span>统计</span></button>
+        <button class="nav-item" data-screen="settings"><svg class="icon"><use href="#i-gear"/></svg><span>设置</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="profile-card">
+          <div class="avatar">同</div>
+          <div class="profile-meta">
+            <div class="profile-name">本地档案</div>
+            <div class="profile-sub">Lv.3 · 连续 5 天</div>
+          </div>
+        </div>
+        <button class="ghost-btn" id="themeToggle">
+          <svg class="icon"><use href="#i-moon"/></svg><span>切换深色模式</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="topbar-title" id="pageTitle">首页</div>
+          <div class="topbar-sub" id="pageSub">2026 年 12 月 24 日 · 星期四</div>
+        </div>
+        <div class="topbar-right">
+          <div class="pill pill-amber"><svg class="icon"><use href="#i-flame"/></svg> 连续 5 天</div>
+          <div class="pill"><svg class="icon"><use href="#i-clock"/></svg> 今日 12 / 20 评分</div>
+          <div class="avatar avatar-sm">同</div>
+        </div>
+      </header>
+
+      <div class="screens">
+        <!-- ============ DASHBOARD ============ -->
+        <section class="screen active" id="screen-dashboard">
+          <div class="hero-row">
+            <div>
+              <h1 class="hero-title">下午好，今天想学多久？</h1>
+              <p class="hero-sub">不用定计划。告诉我你现在有多少空档，其余的交给拾语。</p>
+            </div>
+            <div class="date-chip">12 月 24 日 · 周四</div>
+          </div>
+
+          <div class="dash-grid">
+            <div class="card quickstart">
+              <div class="card-kicker">快速开始</div>
+              <div class="card-title">我现在有…</div>
+              <div class="time-chips" id="timeChips">
+                <button class="time-chip active" data-minutes="5"><b>5</b><span>分钟 · 摸鱼</span></button>
+                <button class="time-chip" data-minutes="15"><b>15</b><span>分钟 · 标准</span></button>
+                <button class="time-chip" data-minutes="30"><b>30</b><span>分钟 · 深度</span></button>
+                <button class="time-chip" data-minutes="45"><b>45</b><span>分钟 · 加练</span></button>
+              </div>
+              <div class="plan-preview" id="planPreview">
+                <div class="preview-item"><span class="dot dot-primary"></span>到期复习 <b id="pvReview">12</b> 词</div>
+                <div class="preview-item"><span class="dot dot-amber"></span>新词 <b id="pvNew">0</b> 词</div>
+                <div class="preview-item"><span class="dot dot-muted"></span>预计用时 <b id="pvTime">4 分钟</b></div>
+              </div>
+              <button class="btn btn-primary btn-lg" id="startSessionBtn">
+                <svg class="icon"><use href="#i-play"/></svg> 开始学习
+              </button>
+              <div class="quickstart-foot">按「空格」翻面，按 1–4 评分 · 完成 3 个词即算今日打卡</div>
+            </div>
+
+            <div class="card goal-card">
+              <div class="card-kicker">今日目标</div>
+              <div class="goal-ring-wrap">
+                <svg class="ring" viewBox="0 0 120 120">
+                  <circle class="ring-track" cx="60" cy="60" r="50"/>
+                  <circle class="ring-fill" cx="60" cy="60" r="50" stroke-dasharray="314" stroke-dashoffset="125"/>
+                </svg>
+                <div class="ring-center"><b>12</b><span>/ 20 评分</span></div>
+              </div>
+              <div class="goal-stats">
+                <div><b id="dueCount">18</b><span>待复习</span></div>
+                <div><b>6</b><span>可学新词</span></div>
+                <div><b>5</b><span>连续天数</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dash-bottom">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-kicker">我的词书</div>
+                  <div class="card-title-sm">正在学习</div>
+                </div>
+                <button class="link-btn" data-goto="wordbooks">全部词书 →</button>
+              </div>
+              <div class="wb-mini-list">
+                <div class="wb-mini">
+                  <div class="wb-badge" style="--badge:#1F6F5C">职</div>
+                  <div class="wb-mini-main">
+                    <div class="wb-mini-top"><b>职场高频</b><span>24 / 60 词</span></div>
+                    <div class="bar"><i style="width:40%"></i></div>
+                  </div>
+                </div>
+                <div class="wb-mini">
+                  <div class="wb-badge" style="--badge:#D98E2B">雅</div>
+                  <div class="wb-mini-main">
+                    <div class="wb-mini-top"><b>雅思核心</b><span>8 / 48 词</span></div>
+                    <div class="bar"><i style="width:17%;background:var(--amber)"></i></div>
+                  </div>
+                </div>
+                <div class="wb-mini">
+                  <div class="wb-badge" style="--badge:#5A6EA8">程</div>
+                  <div class="wb-mini-main">
+                    <div class="wb-mini-top"><b>程序员英语</b><span>12 / 36 词</span></div>
+                    <div class="bar"><i style="width:33%;background:#5A6EA8"></i></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-kicker">未来 7 天</div>
+                  <div class="card-title-sm">复习预测</div>
+                </div>
+                <span class="mini-note">每天 5 分钟即可清空</span>
+              </div>
+              <div class="forecast-bars">
+                <div class="fc"><i style="height:34%"></i><span>今天</span><b>18</b></div>
+                <div class="fc"><i style="height:58%"></i><span>周五</span><b>26</b></div>
+                <div class="fc"><i style="height:26%"></i><span>周六</span><b>11</b></div>
+                <div class="fc"><i style="height:44%"></i><span>周日</span><b>19</b></div>
+                <div class="fc"><i style="height:72%"></i><span>周一</span><b>33</b></div>
+                <div class="fc"><i style="height:52%"></i><span>周二</span><b>22</b></div>
+                <div class="fc"><i style="height:40%"></i><span>周三</span><b>17</b></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ STUDY ============ -->
+        <section class="screen" id="screen-study">
+          <div class="study-head">
+            <button class="ghost-btn" id="exitStudyBtn">← 退出学习</button>
+            <div class="study-progress-wrap">
+              <div class="study-progress-top">
+                <span id="studyModeLabel">5 分钟 · 极速复习</span>
+                <span id="studyCounter">1 / 12</span>
+              </div>
+              <div class="bar bar-lg"><i id="studyProgressBar" style="width:8%"></i></div>
+            </div>
+            <div class="pill"><svg class="icon"><use href="#i-clock"/></svg> <span id="studyTimer">00:12</span></div>
+          </div>
+
+          <div class="study-stage" id="studyStage">
+            <div class="flashcard" id="flashcard" tabindex="0">
+              <div class="flashcard-face flashcard-front" id="cardFront">
+                <div class="fc-tags"><span class="tag" id="cardBook">职场高频</span><span class="tag tag-new" id="cardState">新词</span></div>
+                <div class="fc-word" id="cardWord">allocate</div>
+                <div class="fc-phonetic"><span id="cardPhonetic">/ˈæləkeɪt/</span>
+                  <button class="icon-btn" id="speakBtn" title="朗读"><svg class="icon"><use href="#i-sound"/></svg></button>
+                </div>
+                <div class="fc-hint">点击卡片或按 <kbd>空格</kbd> 翻面</div>
+              </div>
+              <div class="flashcard-face flashcard-back hidden" id="cardBack">
+                <div class="fc-tags"><span class="tag" id="cardPos">v.</span><span class="tag tag-new" id="cardState2">新词</span></div>
+                <div class="fc-word-sm" id="cardWordBack">allocate</div>
+                <div class="fc-meaning" id="cardMeaning">分配；拨出（时间、资金、资源）</div>
+                <div class="fc-example">
+                  <p id="cardExample">We should allocate more time to testing before the release.</p>
+                  <p class="fc-example-cn" id="cardExampleCn">发布前我们应该给测试分配更多时间。</p>
+                </div>
+                <div class="fc-mnemonic" id="cardMnemonic">💡 记忆：al（向）+ loc（地方）→ 往某个地方放 → 分配</div>
+                <div class="fc-hint">点击卡片或按 <kbd>空格</kbd> 翻回正面</div>
+              </div>
+            </div>
+
+            <div class="rating-row" id="ratingRow">
+              <button class="rate-btn rate-again" data-rating="1"><b>1</b><span>忘记</span><em>Again</em></button>
+              <button class="rate-btn rate-hard" data-rating="2"><b>2</b><span>模糊</span><em>Hard</em></button>
+              <button class="rate-btn rate-good" data-rating="3"><b>3</b><span>认识</span><em>Good</em></button>
+              <button class="rate-btn rate-easy" data-rating="4"><b>4</b><span>秒懂</span><em>Easy</em></button>
+            </div>
+            <div class="study-tip" id="studyTip">先翻面查看释义，再诚实评分——算法会决定下次什么时候再见它。</div>
+          </div>
+
+          <div class="study-empty hidden" id="studyEmpty">
+            <div class="empty-emoji">🎉</div>
+            <h2>今天的队列清空啦</h2>
+            <p>你可以去「词书」学几个新词，或者去 AI 助手来一场情景对话。</p>
+            <div class="empty-actions">
+              <button class="btn btn-primary" data-goto="wordbooks">去选词书</button>
+              <button class="btn btn-secondary" data-goto="ai">打开 AI 助手</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ WORDBOOKS ============ -->
+        <section class="screen" id="screen-wordbooks">
+          <div class="section-head">
+            <div>
+              <h1 class="page-h1">词书</h1>
+              <p class="page-sub">职场英语必学，雅思与日常同步积累。选几本加入你的学习计划。</p>
+            </div>
+            <div class="head-actions">
+              <div class="search-box"><svg class="icon"><use href="#i-search"/></svg><input placeholder="查词 / 搜索词书…" /></div>
+              <button class="btn btn-secondary"><svg class="icon"><use href="#i-plus"/></svg> 新建词书</button>
+            </div>
+          </div>
+
+          <div class="wb-grid">
+            <div class="wb-card enrolled">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#1F6F5C">职</div><span class="enrolled-tag"><svg class="icon"><use href="#i-check"/></svg> 已加入</span></div>
+              <div class="wb-title">职场高频</div>
+              <p class="wb-desc">会议、邮件、汇报与协作中最常出现的词，优先解决职场英语刚需。</p>
+              <div class="wb-tags"><span>60 词</span><span>B1–B2</span><span>职场</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>已学 24 词</span><span>40%</span></div><div class="bar"><i style="width:40%"></i></div></div>
+              <button class="btn btn-primary btn-block" data-goto="study">继续学习</button>
+            </div>
+
+            <div class="wb-card enrolled">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#D98E2B">雅</div><span class="enrolled-tag"><svg class="icon"><use href="#i-check"/></svg> 已加入</span></div>
+              <div class="wb-title">雅思核心</div>
+              <p class="wb-desc">覆盖雅思阅读、写作与口语 Part 1–3 的高频核心词，备考主线。</p>
+              <div class="wb-tags"><span>48 词</span><span>B2–C1</span><span>雅思</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>已学 8 词</span><span>17%</span></div><div class="bar"><i style="width:17%;background:var(--amber)"></i></div></div>
+              <button class="btn btn-secondary btn-block" data-goto="study">继续学习</button>
+            </div>
+
+            <div class="wb-card">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#7A5CA8">口</div></div>
+              <div class="wb-title">日常口语</div>
+              <p class="wb-desc">点餐、出行、社交闲聊的高频表达，让英语真正能用出来。</p>
+              <div class="wb-tags"><span>40 词</span><span>A2–B1</span><span>口语</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>未加入</span><span>—</span></div><div class="bar"><i style="width:0%"></i></div></div>
+              <button class="btn btn-primary btn-block enroll-btn">加入学习计划</button>
+            </div>
+
+            <div class="wb-card enrolled">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#5A6EA8">程</div><span class="enrolled-tag"><svg class="icon"><use href="#i-check"/></svg> 已加入</span></div>
+              <div class="wb-title">程序员英语</div>
+              <p class="wb-desc">技术文档、Code Review、技术面试里绕不开的单词。</p>
+              <div class="wb-tags"><span>36 词</span><span>B1–B2</span><span>技术</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>已学 12 词</span><span>33%</span></div><div class="bar"><i style="width:33%;background:#5A6EA8"></i></div></div>
+              <button class="btn btn-secondary btn-block" data-goto="study">继续学习</button>
+            </div>
+
+            <div class="wb-card">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#C95B5B">四</div></div>
+              <div class="wb-title">CET-4 核心</div>
+              <p class="wb-desc">大学英语四级核心高频词，打牢阅读词汇基础。</p>
+              <div class="wb-tags"><span>50 词</span><span>B1</span><span>考试</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>未加入</span><span>—</span></div><div class="bar"><i style="width:0%"></i></div></div>
+              <button class="btn btn-primary btn-block enroll-btn">加入学习计划</button>
+            </div>
+
+            <div class="wb-card">
+              <div class="wb-top"><div class="wb-badge" style="--badge:#3F8F8A">六</div></div>
+              <div class="wb-title">CET-6 核心</div>
+              <p class="wb-desc">六级进阶词汇，衔接雅思阅读与写作的长难句。</p>
+              <div class="wb-tags"><span>50 词</span><span>B2</span><span>考试</span></div>
+              <div class="wb-progress"><div class="wb-progress-top"><span>未加入</span><span>—</span></div><div class="bar"><i style="width:0%"></i></div></div>
+              <button class="btn btn-primary btn-block enroll-btn">加入学习计划</button>
+            </div>
+          </div>
+
+          <div class="card import-card">
+            <div>
+              <div class="card-kicker">自定义</div>
+              <div class="card-title-sm">导入自己的词书（CSV / JSON，自动去重）</div>
+              <p class="muted-text">列：单词, 音标, 词性, 中文释义, 英文例句, 例句翻译, 助记（后三列可选）。导入前逐行校验，错误行不会污染已有数据。</p>
+            </div>
+            <button class="btn btn-secondary">选择文件导入</button>
+          </div>
+        </section>
+
+        <!-- ============ AI ============ -->
+        <section class="screen" id="screen-ai">
+          <div class="section-head">
+            <div>
+              <h1 class="page-h1">AI 助手</h1>
+              <p class="page-sub">AI 是增强层：没配置模型也能正常背单词，配置后随时解释、对话、批改。</p>
+            </div>
+            <div class="pill pill-green"><span class="dot dot-green"></span> AI 未配置 · 使用内置模板降级</div>
+          </div>
+
+          <div class="ai-layout">
+            <aside class="ai-subnav" id="aiSubnav">
+              <button class="ai-tab active" data-ai="wordcard">单词 AI 卡片</button>
+              <button class="ai-tab" data-ai="chat">情景对话</button>
+              <button class="ai-tab" data-ai="writing">造句批改</button>
+              <button class="ai-tab" data-ai="reading">分级阅读</button>
+              <button class="ai-tab" data-ai="quiz">专项测验</button>
+              <div class="ai-config-tip">
+                <b>还没接模型？</b>
+                <p>在「设置 → AI 配置」填 OpenAI 兼容接口的 Base URL / API Key / Model 即可启用全部能力。</p>
+              </div>
+            </aside>
+
+            <div class="ai-content">
+              <!-- word card -->
+              <div class="ai-panel active" data-ai-panel="wordcard">
+                <div class="card">
+                  <div class="ai-panel-head">
+                    <div>
+                      <div class="card-kicker">单词 AI 卡片</div>
+                      <div class="card-title-sm">allocate <span class="phonetic">/ˈæləkeɪt/</span></div>
+                    </div>
+                    <button class="btn btn-primary btn-sm"><svg class="icon"><use href="#i-spark"/></svg> 生成 AI 内容</button>
+                  </div>
+                  <div class="ai-block">
+                    <div class="ai-block-label">场景例句 · 职场</div>
+                    <p class="ai-en">We need to allocate two engineers to the migration project next sprint.</p>
+                    <p class="ai-cn">下个迭代我们需要分配两名工程师到这个迁移项目。</p>
+                  </div>
+                  <div class="ai-block">
+                    <div class="ai-block-label">场景例句 · 雅思写作</div>
+                    <p class="ai-en">Governments should allocate a larger share of the budget to public transport.</p>
+                    <p class="ai-cn">政府应当把更大比例的预算投向公共交通。</p>
+                  </div>
+                  <div class="ai-grid-2">
+                    <div class="ai-block">
+                      <div class="ai-block-label">记忆法</div>
+                      <p class="ai-note">al（向）+ loc（地方）→ 把资源放到某个地方 → 分配、拨出。同根：local, locate, location。</p>
+                    </div>
+                    <div class="ai-block">
+                      <div class="ai-block-label">易混词辨析</div>
+                      <p class="ai-note"><b>assign</b> 侧重指派任务/人；<b>allocate</b> 侧重分配资源/预算/时间，常接 to / for。</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- chat -->
+              <div class="ai-panel" data-ai-panel="chat">
+                <div class="card chat-card">
+                  <div class="chat-head">
+                    <div class="scene-pills">
+                      <button class="scene-pill active">每日站会</button>
+                      <button class="scene-pill">Code Review</button>
+                      <button class="scene-pill">雅思口语 Part 1</button>
+                      <button class="scene-pill">点咖啡</button>
+                    </div>
+                    <span class="mini-note">场景：每日站会</span>
+                  </div>
+                  <div class="chat-body">
+                    <div class="msg ai"><div class="msg-avatar">AI</div><div class="bubble">Morning! Let's start with your update. What did you finish yesterday?<div class="bubble-cn">早上好！先说说你的进展：昨天完成了什么？</div></div></div>
+                    <div class="msg me"><div class="bubble">I finished the login API and fixed two bugs.</div><div class="msg-avatar me">同</div></div>
+                    <div class="msg ai"><div class="msg-avatar">AI</div><div class="bubble">Nice work. A more natural way: “I wrapped up the login API and squashed two bugs.”<div class="bubble-cn">不错！更自然的说法：wrap up 表示收尾，squash bugs 表示修 bug。</div></div></div>
+                  </div>
+                  <div class="chat-input">
+                    <input placeholder="用英语回复，或点下面的推荐句…" />
+                    <button class="btn btn-primary">发送</button>
+                  </div>
+                  <div class="chat-suggest">
+                    <button class="suggest-chip">Today I plan to work on the payment flow.</button>
+                    <button class="suggest-chip">I'm blocked by the test environment.</button>
+                    <button class="suggest-chip">No blockers for now.</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- writing -->
+              <div class="ai-panel" data-ai-panel="writing">
+                <div class="card">
+                  <div class="card-kicker">造句批改</div>
+                  <div class="card-title-sm">写一句英文，AI 帮你改得更地道</div>
+                  <div class="writing-prompt">提示：我想在周五前把这个功能做完。</div>
+                  <textarea class="writing-input" rows="3">I will finish this feature before Friday.</textarea>
+                  <div class="ai-actions"><button class="btn btn-primary"><svg class="icon"><use href="#i-spark"/></svg> 开始批改</button><span class="mini-note">也可以自由写句子，不局限提示</span></div>
+                  <div class="feedback">
+                    <div class="feedback-head"><b>整体评价</b><span class="score-badge">4 / 5 · 语法正确</span></div>
+                    <p class="ai-note">语法没有问题。句中 feature 略泛，职场场景可更具体：</p>
+                    <div class="feedback-item"><span class="tag tag-new">更自然</span><p class="ai-en">I'll have this feature wrapped up by Friday.</p></div>
+                    <div class="feedback-item"><span class="tag">雅思写作</span><p class="ai-en">I intend to complete this feature prior to Friday.</p></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- reading -->
+              <div class="ai-panel" data-ai-panel="reading">
+                <div class="card">
+                  <div class="ai-panel-head">
+                    <div>
+                      <div class="card-kicker">分级阅读 · B2</div>
+                      <div class="card-title-sm">The Meeting That Could Have Been an Email</div>
+                    </div>
+                    <button class="btn btn-secondary btn-sm">换一篇</button>
+                  </div>
+                  <p class="reading-text">
+                    Last Monday, our team spent forty minutes <mark>allocating</mark> tasks for a new project. Half of the time was wasted because nobody had prepared the numbers. If we had shared a short document beforehand, everyone could have <mark>reviewed</mark> it and come ready with questions. Good communication does not mean more meetings; it means clearer <mark>assumptions</mark> and fewer surprises.
+                  </p>
+                  <div class="ai-grid-2">
+                    <div class="ai-block">
+                      <div class="ai-block-label">文中目标词</div>
+                      <p class="ai-note"><b>allocate</b> 分配 · <b>review</b> 审阅 · <b>assumption</b> 假设（点击文中高亮词可查义）</p>
+                    </div>
+                    <div class="ai-block">
+                      <div class="ai-block-label">理解题</div>
+                      <p class="ai-note">Why did the meeting waste time?<br/><span class="muted-text">A. The project was too small &nbsp; B. Nobody prepared the numbers &nbsp; C. The manager was late</span></p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- quiz -->
+              <div class="ai-panel" data-ai-panel="quiz">
+                <div class="card">
+                  <div class="ai-panel-head">
+                    <div>
+                      <div class="card-kicker">专项测验</div>
+                      <div class="card-title-sm">根据你最近的「忘记」词生成 5 题</div>
+                    </div>
+                    <button class="btn btn-primary btn-sm"><svg class="icon"><use href="#i-spark"/></svg> 生成测验</button>
+                  </div>
+                  <div class="quiz-q">
+                    <div class="quiz-q-title">1. “allocate” 最接近的意思是？</div>
+                    <div class="quiz-options">
+                      <button class="quiz-option">A. 取消</button>
+                      <button class="quiz-option selected">B. 分配</button>
+                      <button class="quiz-option">C. 推迟</button>
+                      <button class="quiz-option">D. 提交</button>
+                    </div>
+                    <div class="quiz-explain">选 B。allocate = 分配/拨出（资源、时间、预算）。</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ STATS ============ -->
+        <section class="screen" id="screen-stats">
+          <div class="section-head">
+            <div>
+              <h1 class="page-h1">统计</h1>
+              <p class="page-sub">看见积累：每一次翻卡都会变成曲线和热力图。</p>
+            </div>
+            <div class="pill"><svg class="icon"><use href="#i-flame"/></svg> 最长连续 9 天</div>
+          </div>
+
+          <div class="stat-cards">
+            <div class="stat-card"><span class="stat-label">累计学习</span><b>6.4 <small>小时</small></b><span class="stat-delta up">+42 分钟 本周</span></div>
+            <div class="stat-card"><span class="stat-label">总评分次数</span><b>1,284</b><span class="stat-delta up">+86 本周</span></div>
+            <div class="stat-card"><span class="stat-label">复习正确率</span><b>82<small>%</small></b><span class="stat-delta">目标 70–90%</span></div>
+            <div class="stat-card"><span class="stat-label">已掌握词数</span><b>76</b><span class="stat-delta up">+12 本周</span></div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="card heatmap-card">
+              <div class="card-head">
+                <div><div class="card-kicker">近 12 周</div><div class="card-title-sm">学习热力图</div></div>
+                <span class="mini-note">颜色越深，当天评分越多</span>
+              </div>
+              <div class="heatmap" id="heatmap"></div>
+              <div class="heatmap-legend"><span>少</span><i class="hm-0"></i><i class="hm-1"></i><i class="hm-2"></i><i class="hm-3"></i><i class="hm-4"></i><span>多</span></div>
+            </div>
+
+            <div class="card mastery-card">
+              <div class="card-head"><div><div class="card-kicker">掌握度</div><div class="card-title-sm">词汇状态分布</div></div></div>
+              <div class="mastery-wrap">
+                <svg class="ring ring-lg" viewBox="0 0 120 120">
+                  <circle class="ring-track" cx="60" cy="60" r="46" stroke-width="12"/>
+                  <circle cx="60" cy="60" r="46" fill="none" stroke="#1F6F5C" stroke-width="12" stroke-dasharray="83 289" stroke-dashoffset="0"/>
+                  <circle cx="60" cy="60" r="46" fill="none" stroke="#D98E2B" stroke-width="12" stroke-dasharray="72 289" stroke-dashoffset="-83"/>
+                  <circle cx="60" cy="60" r="46" fill="none" stroke="#5A6EA8" stroke-width="12" stroke-dasharray="52 289" stroke-dashoffset="-155"/>
+                  <circle cx="60" cy="60" r="46" fill="none" stroke="#D5D0C4" stroke-width="12" stroke-dasharray="82 289" stroke-dashoffset="-207"/>
+                </svg>
+                <div class="ring-center"><b>194</b><span>总词数</span></div>
+              </div>
+              <div class="mastery-legend">
+                <div><i style="background:#1F6F5C"></i>已掌握 <b>76</b></div>
+                <div><i style="background:#D98E2B"></i>复习中 <b>52</b></div>
+                <div><i style="background:#5A6EA8"></i>学习中 <b>36</b></div>
+                <div><i style="background:#D5D0C4"></i>未学习 <b>30</b></div>
+              </div>
+            </div>
+
+            <div class="card trend-card">
+              <div class="card-head"><div><div class="card-kicker">近 14 天</div><div class="card-title-sm">每日评分量</div></div></div>
+              <div class="trend-bars">
+                <i style="height:22%"></i><i style="height:38%"></i><i style="height:55%"></i><i style="height:30%"></i><i style="height:0%"></i><i style="height:26%"></i><i style="height:64%"></i><i style="height:48%"></i><i style="height:72%"></i><i style="height:40%"></i><i style="height:85%"></i><i style="height:58%"></i><i style="height:66%"></i><i style="height:44%" class="today"></i>
+              </div>
+              <div class="trend-axis"><span>12/11</span><span>12/17</span><span>12/24</span></div>
+            </div>
+
+            <div class="card forecast-card">
+              <div class="card-head"><div><div class="card-kicker">未来 7 天</div><div class="card-title-sm">复习量预测</div></div></div>
+              <div class="forecast-list">
+                <div class="fl-row"><span>今天</span><div class="bar"><i style="width:55%"></i></div><b>18</b></div>
+                <div class="fl-row"><span>明天</span><div class="bar"><i style="width:78%"></i></div><b>26</b></div>
+                <div class="fl-row"><span>周六</span><div class="bar"><i style="width:32%"></i></div><b>11</b></div>
+                <div class="fl-row"><span>周日</span><div class="bar"><i style="width:58%"></i></div><b>19</b></div>
+                <div class="fl-row"><span>周一</span><div class="bar"><i style="width:95%"></i></div><b>33</b></div>
+                <div class="fl-row"><span>周二</span><div class="bar"><i style="width:64%"></i></div><b>22</b></div>
+                <div class="fl-row"><span>周三</span><div class="bar"><i style="width:48%"></i></div><b>17</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card achievements-card">
+            <div class="card-head"><div><div class="card-kicker">成就</div><div class="card-title-sm">已经解锁 4 / 9 枚徽章</div></div><span class="mini-note">保持保底打卡，徽章会自己来</span></div>
+            <div class="badges">
+              <div class="badge unlocked"><span>🔥</span><b>初次打卡</b><em>已解锁</em></div>
+              <div class="badge unlocked"><span>🌱</span><b>连续 3 天</b><em>已解锁</em></div>
+              <div class="badge unlocked"><span>🌿</span><b>连续 7 天</b><em>已解锁</em></div>
+              <div class="badge unlocked"><span>📚</span><b>评分 100 次</b><em>已解锁</em></div>
+              <div class="badge"><span>🏆</span><b>连续 30 天</b><em>未解锁</em></div>
+              <div class="badge"><span>🧠</span><b>掌握 50 词</b><em>76 / 50 进行中</em></div>
+              <div class="badge"><span>💬</span><b>首次 AI 对话</b><em>未解锁</em></div>
+              <div class="badge"><span>✍️</span><b>批改 10 句</b><em>未解锁</em></div>
+              <div class="badge"><span>🧭</span><b>完成 5 分钟速学</b><em>已解锁</em></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ SETTINGS ============ -->
+        <section class="screen" id="screen-settings">
+          <div class="section-head">
+            <div>
+              <h1 class="page-h1">设置</h1>
+              <p class="page-sub">数据全部保存在本机 %LOCALAPPDATA%\Shiyu，随时可导出带走。</p>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-kicker">账号与档案</div>
+              <div class="card-title-sm">当前：本地档案（免登录）</div>
+              <p class="muted-text">默认使用本地档案，打开即学。也可以创建带密码的本地账号，供多人或分场景使用。</p>
+              <div class="setting-row"><span>本地档案</span><span class="tag tag-new">当前使用</span></div>
+              <div class="setting-row"><span>注册 / 登录本地账号</span><button class="btn btn-secondary btn-sm">切换账号</button></div>
+            </div>
+
+            <div class="card">
+              <div class="card-kicker">学习设置</div>
+              <div class="card-title-sm">每日目标</div>
+              <div class="segmented" id="dailySeg">
+                <button>5 分钟</button><button class="active">15 分钟</button><button>30 分钟</button>
+              </div>
+              <div class="setting-row"><span>我的水平</span><span class="tag">B1 · 中级</span></div>
+              <div class="setting-row"><span>每轮新词上限</span><b>12 词</b></div>
+              <div class="setting-row"><span>界面主题</span><span class="tag">跟随系统</span></div>
+            </div>
+
+            <div class="card ai-config-card">
+              <div class="card-kicker">AI 配置</div>
+              <div class="card-title-sm">OpenAI 兼容接口（美团内部网关 / DeepSeek 等）</div>
+              <label class="field"><span>Base URL</span><input value="https://your-llm-gateway/v1" /></label>
+              <label class="field"><span>API Key</span><input type="password" value="sk-••••••••••••" /><em>使用 Windows DPAPI 加密保存，仅本机当前用户可解密</em></label>
+              <label class="field"><span>Model</span><input value="deepseek-chat" /></label>
+              <div class="setting-row"><span>连接状态</span><span class="tag tag-warn">未配置 · 将使用内置模板降级</span><button class="btn btn-primary btn-sm">测试并保存</button></div>
+            </div>
+
+            <div class="card">
+              <div class="card-kicker">数据</div>
+              <div class="card-title-sm">导出 / 导入 / 重置</div>
+              <p class="muted-text">导出为 JSON，包含学习状态、评分日志、设置与自定义词书。重置只清空学习进度，不影响内置词库。</p>
+              <div class="setting-row"><span>导出学习数据</span><button class="btn btn-secondary btn-sm">导出 JSON</button></div>
+              <div class="setting-row"><span>从备份导入</span><button class="btn btn-secondary btn-sm">选择文件</button></div>
+              <div class="setting-row"><span>重置学习进度</span><button class="btn btn-danger btn-sm">重置</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Onboarding -->
+  <div class="modal-backdrop" id="onboarding">
+    <div class="modal onboard-modal">
+      <div class="onboard-head">
+        <div class="brand-mark brand-mark-lg">拾</div>
+        <div>
+          <div class="onboard-eyebrow">欢迎使用拾语 · 第 <span id="onboardStepNum">1</span> / 3 步</div>
+          <h2 id="onboardTitle">先选几本词书</h2>
+          <p id="onboardDesc">职场英语是必学项，雅思与日常可以同时积累。至少选 1 本，之后随时能改。</p>
+        </div>
+      </div>
+
+      <div class="onboard-step active" data-step="1">
+        <div class="onboard-books">
+          <button class="ob-book selected" data-book="职场高频"><span class="wb-badge" style="--badge:#1F6F5C">职</span><b>职场高频</b><em>会议·邮件·汇报</em></button>
+          <button class="ob-book selected" data-book="雅思核心"><span class="wb-badge" style="--badge:#D98E2B">雅</span><b>雅思核心</b><em>阅读·写作·口语</em></button>
+          <button class="ob-book" data-book="日常口语"><span class="wb-badge" style="--badge:#7A5CA8">口</span><b>日常口语</b><em>生活场景高频</em></button>
+          <button class="ob-book" data-book="程序员英语"><span class="wb-badge" style="--badge:#5A6EA8">程</span><b>程序员英语</b><em>文档·Code Review</em></button>
+          <button class="ob-book" data-book="CET-4 核心"><span class="wb-badge" style="--badge:#C95B5B">四</span><b>CET-4 核心</b><em>四级高频词</em></button>
+          <button class="ob-book" data-book="CET-6 核心"><span class="wb-badge" style="--badge:#3F8F8A">六</span><b>CET-6 核心</b><em>六级进阶词</em></button>
+        </div>
+      </div>
+
+      <div class="onboard-step" data-step="2">
+        <div class="onboard-times">
+          <button class="ob-time" data-min="5"><b>5</b><span>分钟</span><em>摸鱼速学</em></button>
+          <button class="ob-time selected" data-min="15"><b>15</b><span>分钟</span><em>日常节奏 · 推荐</em></button>
+          <button class="ob-time" data-min="30"><b>30</b><span>分钟</span><em>深度投入</em></button>
+        </div>
+      </div>
+
+      <div class="onboard-step" data-step="3">
+        <div class="onboard-levels">
+          <button class="ob-level" data-level="初"><b>初</b><span>A2–B1</span><em>能读懂简单句子，词汇量还在积累</em></button>
+          <button class="ob-level selected" data-level="中"><b>中</b><span>B1–B2</span><em>能读技术文档，想提升职场与雅思表达</em></button>
+          <button class="ob-level" data-level="高"><b>高</b><span>B2–C1</span><em>读写流畅，主攻地道表达与高阶词汇</em></button>
+        </div>
+      </div>
+
+      <div class="onboard-foot">
+        <button class="btn btn-ghost" id="onboardBack" disabled>上一步</button>
+        <div class="onboard-dots"><i class="active"></i><i></i><i></i></div>
+        <button class="btn btn-primary" id="onboardNext">下一步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session summary -->
+  <div class="modal-backdrop hidden" id="sessionSummary">
+    <div class="modal summary-modal">
+      <div class="summary-emoji">✅</div>
+      <h2>学习完成！</h2>
+      <p class="summary-sub" id="summarySub">5 分钟极速复习 · 已完成今日保底打卡</p>
+      <div class="summary-grid">
+        <div><b id="sumTotal">0</b><span>完成评分</span></div>
+        <div><b id="sumNew">0</b><span>新学词</span></div>
+        <div><b id="sumReview">0</b><span>复习词</span></div>
+        <div><b id="sumAgain">0</b><span>忘记词</span></div>
+        <div><b id="sumAcc">0%</b><span>正确率</span></div>
+      </div>
+      <div class="summary-actions">
+        <button class="btn btn-secondary" id="summaryAiBtn">去 AI 助手加练</button>
+        <button class="btn btn-primary" id="summaryDoneBtn">回到首页</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

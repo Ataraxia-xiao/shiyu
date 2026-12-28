@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Shiyu.App/Shiyu.App.csproj" />
+    <Project Path="src/Shiyu.Application/Shiyu.Application.csproj" />
+    <Project Path="src/Shiyu.Domain/Shiyu.Domain.csproj" />
+    <Project Path="src/Shiyu.Infrastructure/Shiyu.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Shiyu.Tests/Shiyu.Tests.csproj" />
+  </Folder>
+</Solution>

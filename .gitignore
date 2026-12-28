@@ -1,0 +1,8 @@
+bin/
+obj/
+publish/
+.dev-data/
+*.user
+*.suo
+.vs/
+TestResults/

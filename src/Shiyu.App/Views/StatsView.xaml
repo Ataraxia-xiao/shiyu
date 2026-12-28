@@ -1,0 +1,246 @@
+<UserControl x:Class="Shiyu.App.Views.StatsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Shiyu.App.Controls">
+    <StackPanel>
+        <!-- 指标卡 -->
+        <UniformGrid Columns="4">
+            <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,12,0">
+                <StackPanel>
+                    <TextBlock Text="累计学习时长" Style="{StaticResource KickerStyle}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock Text="{Binding TotalTimeValue}" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}" />
+                        <TextBlock Text="{Binding TotalTimeUnit}" Style="{StaticResource MutedStyle}" VerticalAlignment="Bottom" Margin="5,0,0,7" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,12,0">
+                <StackPanel>
+                    <TextBlock Text="累计评分" Style="{StaticResource KickerStyle}" />
+                    <TextBlock Text="{Binding TotalReviewsText}" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding WeekDeltaText}" Style="{StaticResource MutedStyle}" FontSize="11.5" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,12,0">
+                <StackPanel>
+                    <TextBlock Text="总体正确率" Style="{StaticResource KickerStyle}" />
+                    <TextBlock Text="{Binding AccuracyText}" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource AmberBrush}" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="18">
+                <StackPanel>
+                    <TextBlock Text="已掌握词汇" Style="{StaticResource KickerStyle}" />
+                    <TextBlock Text="{Binding MasteredText}" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource VioletBrush}" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding MasteredDeltaText}" Style="{StaticResource MutedStyle}" FontSize="11.5" />
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- 掌握度 + 热力图 -->
+        <Grid Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.5*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="掌握度分布" Style="{StaticResource H2Style}" Margin="0,0,0,12" />
+                    <controls:DonutChart Width="160" Height="160" HorizontalAlignment="Center" Thickness="14"
+                                         Segments="{Binding MasterySegments}"
+                                         CenterText="{Binding MasteryTotalText}"
+                                         CenterSub="词库总词数" />
+                    <ItemsControl ItemsSource="{Binding MasteryLegend}" Margin="0,16,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="9" Height="9" Fill="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding Label}" Style="{StaticResource BodyStyle}" FontSize="12.5" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Count}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <TextBlock Text="近 18 周学习热力图" Style="{StaticResource H2Style}" />
+                        <TextBlock Text="{Binding LongestStreakText}" Style="{StaticResource MutedStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding HeatCells}" HorizontalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="7" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Width="17" Height="17" Margin="2" CornerRadius="4" Background="{Binding Level, Converter={StaticResource HeatBrush}}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFuture}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.25" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <Border.ToolTip>
+                                            <ToolTip>
+                                                <TextBlock>
+                                                    <TextBlock.Text>
+                                                        <MultiBinding StringFormat="{}{0:MM-dd} · {1} 次评分">
+                                                            <Binding Path="Date" />
+                                                            <Binding Path="Count" />
+                                                        </MultiBinding>
+                                                    </TextBlock.Text>
+                                                </TextBlock>
+                                            </ToolTip>
+                                        </Border.ToolTip>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                        <TextBlock Text="少" Style="{StaticResource MutedStyle}" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0" />
+                        <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource TrackBrush}" Margin="1" />
+                        <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource PrimarySoftBrush}" Margin="1" />
+                        <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource PrimaryBrush}" Opacity="0.55" Margin="1" />
+                        <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource PrimaryBrush}" Margin="1" />
+                        <TextBlock Text="多" Style="{StaticResource MutedStyle}" FontSize="11" VerticalAlignment="Center" Margin="5,0,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 14 天柱状图 + 未来 7 天预测 -->
+        <Grid Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.5*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="近 14 天每日复习量" Style="{StaticResource H2Style}" Margin="0,0,0,14" />
+                    <ItemsControl ItemsSource="{Binding Daily14}" Height="130">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel VerticalAlignment="Bottom" Margin="3,0">
+                                    <TextBlock Text="{Binding Count}" FontSize="10.5" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" Margin="0,0,0,3" />
+                                    <Border Height="{Binding Height, Converter={StaticResource PercentHeight}, ConverterParameter=90}" CornerRadius="4,4,2,2">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource PrimarySoftBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                <Setter Property="BorderThickness" Value="0,0,0,2" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
+                                    <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" Margin="0,5,0,0" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="未来 7 天复习量预测" Style="{StaticResource H2Style}" Margin="0,0,0,12" />
+                    <ItemsControl ItemsSource="{Binding Forecast}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="66" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource MutedStyle}" FontSize="12" VerticalAlignment="Center" />
+                                    <ProgressBar Grid.Column="1" Value="{Binding WidthPercent, Mode=OneWay}" Maximum="100" Style="{StaticResource ThinProgress}" Margin="6,0" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource InkBrush}" VerticalAlignment="Center" MinWidth="24" TextAlignment="Right" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 周报 -->
+        <Border Margin="0,14,0,0" CornerRadius="16" Padding="20,16" Background="{DynamicResource PrimarySoftBrush}">
+            <StackPanel>
+                <TextBlock Text="📅 本周学习小结" FontWeight="SemiBold" FontSize="14.5" Foreground="{DynamicResource InkBrush}" />
+                <TextBlock Text="{Binding WeeklySummary}" Style="{StaticResource BodyStyle}" Margin="0,6,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- 成就墙 -->
+        <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <TextBlock Text="成就徽章" Style="{StaticResource H2Style}" />
+                    <TextBlock Text="{Binding AchievementHeadline}" Style="{StaticResource MutedStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Achievements}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="3" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="12" Padding="12" Margin="0,0,10,10" BorderThickness="1"
+                                    Background="{Binding Unlocked, Converter={StaticResource BoolToTagBg}}"
+                                    BorderBrush="{DynamicResource LineBrush}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="38" Height="38" CornerRadius="11" Background="{DynamicResource SurfaceBrush}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Unlocked}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.45" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding Icon}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource InkBrush}" />
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource MutedStyle}" FontSize="11.5" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding ProgressText}" FontSize="11" Foreground="{DynamicResource PrimaryBrush}" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
