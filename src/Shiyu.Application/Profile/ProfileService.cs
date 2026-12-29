@@ -13,6 +13,7 @@ public sealed class ProfileService
     private readonly IAppMetaRepository _meta;
     private readonly IPasswordHasher _hasher;
     private readonly IClock _clock;
+    private readonly IWordbookRepository? _books;
 
     public const string LocalUserId = "local";
     public const string CurrentUserKey = "current_user_id";
@@ -20,13 +21,15 @@ public sealed class ProfileService
 
     private static readonly Regex UsernameRegex = new("^[A-Za-z0-9_]{3,20}$", RegexOptions.Compiled);
 
-    public ProfileService(IUserRepository users, ISettingsRepository settings, IAppMetaRepository meta, IPasswordHasher hasher, IClock clock)
+    public ProfileService(IUserRepository users, ISettingsRepository settings, IAppMetaRepository meta, IPasswordHasher hasher, IClock clock,
+        IWordbookRepository? books = null)
     {
         _users = users;
         _settings = settings;
         _meta = meta;
         _hasher = hasher;
         _clock = clock;
+        _books = books;
     }
 
     public async Task<User> EnsureLocalProfileAsync(CancellationToken ct = default)
@@ -70,6 +73,12 @@ public sealed class ProfileService
         settings.DailyWords = Math.Clamp(dailyWords, 10, 300);
         settings.Level = string.IsNullOrWhiteSpace(level) ? "中" : level.Trim();
         await _settings.UpsertAsync(settings, ct);
+        if (_books is not null)
+        {
+            var now = _clock.UtcNow;
+            foreach (var bookId in bookIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
+                await _books.EnrollAsync(userId, bookId, now, ct);
+        }
         await _meta.SetAsync(OnboardedKeyPrefix + userId, "1", ct);
     }
 

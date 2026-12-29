@@ -18,12 +18,12 @@
 | 架构模式 | **MVVM** + 依赖注入 | View/ViewModel/Service 解耦；使用 `Microsoft.Extensions.DependencyInjection` 做组合根 |
 | MVVM 基类 | `CommunityToolkit.Mvvm` | 源生成器 `[ObservableProperty]` / `[RelayCommand]`，减少样板代码，业界标准 |
 | 数据库 | **SQLite**（`Microsoft.Data.Sqlite`）+ 手写 SQL 迁移 | 单文件、零安装、事务完整；WAL 模式支持并发读；Repository 抽象可替换 |
-| 缓存 | 端口 `ICacheStore` + 进程内 LRU/TTL 适配器 | 零依赖；预留给 Redis/持久化缓存扩展 |
+| 缓存 | SQLite `ai_cache` 表（按用户+功能隔离，TTL 过期 + 写入时清理） | 零额外依赖；随备份/重置可清理 |
 | 语音 | **System.Speech**（Windows SAPI） | 原生离线 TTS，支持英音/美音（取决于系统语音包），无需网络 |
 | AI | OpenAI 兼容 Chat Completions（`HttpClient` + SSE 解析） | 兼容美团内部 LLM 网关/DeepSeek/vLLM；`ILlmProvider` 接口可替换 |
 | 密钥保护 | Windows DPAPI（`ProtectedData`，CurrentUser） | API Key 加密存储，仅当前 Windows 用户可解密 |
-| 密码哈希 | `Rfc2898DeriveBytes`（PBKDF2-HMAC-SHA256，随机盐，10 万次迭代） | .NET 内置，安全无额外依赖 |
-| 日志 | 轻量文件日志（按天滚动，`%LOCALAPPDATA%\Shiyu\logs`） | 零依赖、可排查问题 |
+| 密码哈希 | `Rfc2898DeriveBytes`（PBKDF2-HMAC-SHA256，随机盐，12 万次迭代） | .NET 内置，安全无额外依赖 |
+| 日志 | 轻量文件日志（`shiyu.log`，超过 2MB 轮转为 `.old`，`%LOCALAPPDATA%\Shiyu\logs`） | 零依赖、含异常堆栈、可排查问题 |
 | 测试 | **xUnit** + 临时 SQLite 文件 | .NET 标准测试框架；覆盖算法、服务、并发幂等 |
 | 发布 | `dotnet publish -c Release -r win-x64` | 可产出框架依赖或自包含单文件 exe，双击即用 |
 
@@ -45,18 +45,17 @@ shiyu/
 │  │  ├─ Entities/                   # Word, Wordbook, UserWordState, ReviewLog, StudySession, User, ...
 │  │  ├─ Enums/                      # ReviewRating, WordState, StudyMode, ...
 │  │  ├─ Srs/                        # SrsEngine（纯函数调度）、SrsState
-│  │  └─ Abstractions/               # IWordRepository, IReviewRepository, ICacheStore, ILlmProvider, ...
+│  │  └─ Abstractions.cs             # IStudyRepository, IWordbookRepository, ILlmProvider, ...
 │  ├─ Shiyu.Application/             # 应用层：用例服务、DTO、编排、校验
 │  │  ├─ Profile/                    # ProfileService, AuthService, SettingsService
 │  │  ├─ Lexicon/                    # WordbookService, WordImportService
-│  │  ├─ Study/                      # PlanService, StudySessionService, ReviewService
-│  │  ├─ Stats/                      # DashboardService, StatsService, AchievementService
+│  │  ├─ Study/                      # StudyService, TimeBudget, WordPlan, SpeakingEvaluator
+│  │  ├─ Stats/                      # StatsService, AchievementService, StreakCalculator
 │  │  ├─ Ai/                         # AiService, PromptBuilder, AiModels
 │  │  └─ Common/                     # OperationResult, IClock, IEventBus, TimeBudget
 │  ├─ Shiyu.Infrastructure/          # 基础设施层：端口适配器
 │  │  ├─ Persistence/                # SqliteDbContext, Migrations, Sqlite*Repository
-│  │  ├─ Seed/                       # BuiltinWordbooks（6 本内置词书种子数据）
-│  │  ├─ Cache/                      # MemoryCacheStore（TTL + LRU）
+│  │  ├─ Data/                       # DatabaseInitializer（5 本内置词书种子 + 词形词典 + 仓储）
 │  │  ├─ Ai/                         # OpenAiCompatibleProvider, DegradingLlmProvider, RateLimiter, SingleFlight
 │  │  ├─ Speech/                     # SystemSpeechService
 │  │  ├─ Security/                   # PasswordHasher, DpapiSecretStore
@@ -147,7 +146,7 @@ public sealed record SrsState(
 | `ai_chat_messages` | `id`, `user_id`, `scene`, `role`, `content`, `created_at` | 索引(`user_id`,`scene`,`created_at`) |
 | `app_meta` | `key` PK, `value`（如 `current_user_id`、`schema_version`） | — |
 
-**迁移机制**：`PRAGMA user_version` 记录版本；`Migrations` 内含有序 SQL 脚本列表，启动时在事务内按版本号依次执行，幂等可重入。首次启动自动写入内置词书种子（`INSERT OR IGNORE`）。
+**迁移机制**：启动时执行 `CREATE TABLE IF NOT EXISTS` 建表，并用 `PRAGMA table_info` 检测后按需 `ALTER TABLE` 补列；`meta.seed_data_version` 记录种子版本，版本变化时批量 upsert 内置词书与词条，版本一致时跳过反序列化与写库。
 
 **SQLite 并发设置**：
 ```sql
@@ -167,8 +166,8 @@ PRAGMA busy_timeout = 5000;
 | --- | --- | --- |
 | Profile | `ProfileService` / `AuthService` / `SettingsService` | 本地档案自动创建、注册/登录本地账号、设置读写、DPAPI 密钥存取 |
 | Lexicon | `WordbookService` / `WordImportService` | 词书列表/详情/加入退出、查词、CSV/JSON 导入（逐行校验去重） |
-| Study | `PlanService` / `StudySessionService` / `ReviewService` | 计划预览、会话创建与队列组装、评分调度（幂等）、结束汇总 |
-| Stats | `DashboardService` / `StatsService` / `AchievementService` | 首页数据、掌握度分布、热力图、预测、周报、成就解锁 |
+| Study | `StudyService` / `TimeBudget` / `WordPlan` / `SpeakingEvaluator` | 计划预览、会话创建与队列组装、评分调度（幂等）、结束汇总（区分 Completed/Abandoned）、口语评测 |
+| Stats | `StatsService` / `AchievementService` / `StreakCalculator` | 首页数据、掌握度分布、热力图、预测、周报、成就解锁 |
 | Ai | `AiService` / `PromptBuilder` | 单词卡、对话（流式）、造句批改、阅读、测验；统一走 `ILlmProvider` + 限流/缓存/并发治理 |
 
 ### 5.2 一次学习会话
@@ -189,7 +188,7 @@ ReviewService.SubmitReviewAsync(userId, sessionId, wordId, reviewId, rating, ela
   │ ├─ 读 user_word_states（不存在按 New 初始化）
   │ ├─ SrsEngine.Schedule(prev, rating, now) → next
   │ ├─ 事务：INSERT review_logs + UPSERT user_word_states + 更新 study_sessions 计数
-  │ ├─ 发布领域事件 review.completed（→ 成就/缓存失效，异步）
+  │ ├─ 发布 ReviewCompletedEvent（App 组合根订阅后异步评估成就）
   │ └─ 返回 next state + 会话进度
   ▼
 FinishSessionAsync → 汇总（新学/复习/Again/正确率/用时）→ 刷新 Dashboard
@@ -200,15 +199,15 @@ FinishSessionAsync → 汇总（新学/复习/Again/正确率/用时）→ 刷�
 ### 5.3 并发与性能设计
 
 1. **异步全链路**：仓储、服务、网络、语音接口全为 `Task`/`ValueTask`；WPF 命令使用 `AsyncRelayCommand`，DB/网络操作不占用 UI 线程。
-2. **线程安全**：单例服务只依赖线程安全组件；缓存使用 `ConcurrentDictionary` + TTL/LRU；AI 在途合并使用 `ConcurrentDictionary<string, Lazy<Task<T>>>`；令牌桶用 `lock` 或 `Interlocked` 实现。
+2. **线程安全**：单例服务只依赖线程安全组件；AI 结果缓存持久化在 SQLite `ai_cache`（按用户隔离）；AI 在途合并使用锁 + `TaskCompletionSource` 实现 single-flight；限流用 `lock` 保护的滑动窗口。
 3. **数据库写并发**：WAL 允许读并发；写经 `SqliteWriteGate` 串行 + 短事务；连接使用 `Microsoft.Data.Sqlite` 连接池；每个仓储方法使用参数化命令。
 4. **AI 治理**：
    - 限流：每用户滑动窗口/令牌桶（默认 10 次/分钟，可配）。
    - 并发上限：全局 `SemaphoreSlim(4)`（可配），超时 `CancellationTokenSource` 链接用户取消令牌。
    - 在途合并：相同功能 + 相同参数 + 相同用户/水平 → 共享同一个上游请求。
-   - 缓存：键 = `feature + 规范化参数 + model`，TTL 24 小时，命中直接返回。
+   - 缓存：键 = `u:{userId}:feature:规范化参数`（单词卡 30 天、查词 90 天），命中直接返回。
    - 降级：未配置 Key、超时、HTTP 错误、解析失败 → 返回内置模板并标记 `degraded=true`。
-5. **后台任务队列**：`Channel<BackgroundJob>`（有界 256，`FullMode=DropWrite`）+ 单消费循环，用于成就检查、缓存失效、预生成等，不阻塞 UI。
+5. **事件驱动成就**：App 组合根订阅 `ReviewCompletedEvent`，用 `Task.Run` 异步评估成就，不阻塞 UI 与评分提交。
 6. **性能验证**：xUnit 并发测试（`Parallel.ForEachAsync` 500 次评分提交同一/不同 `reviewId`）、启动耗时日志、界面操作无阻塞（异步命令）。
 
 ---
@@ -255,11 +254,11 @@ public interface ILlmProvider
 }
 ```
 
-- `OpenAiCompatibleProvider`：配置来自 `AiConfig`（Base URL / API Key / Model / Timeout）；POST `{baseUrl}/chat/completions`，`stream=true` 时解析 SSE `data:` 行提取 `choices[0].delta.content`。
-- `DegradingLlmProvider`（装饰器）：检查 `IsConfigured`；异常/超时捕获后返回 `FallbackTemplates` 内容并标注 `Degraded=true`；记录日志。
+- `OpenAiCompatibleLlmProvider`：配置来自 `AiConfig`（Base URL / API Key / Model / Timeout）；POST `{baseUrl}/v1/chat/completions`（自动适配已带 `/v1` 或 `/chat/completions` 的地址），`stream=true` 时解析 SSE `data:` 行提取 `choices[0].delta.content`；流式按空闲超时重置计时，错误向上抛出由上层降级。
+- 降级在 `AiService` 内完成：未配置 / 限流 / 异常 / 超时 / 解析失败时返回内置模板内容并标注 `Degraded=true`，同时记录日志。
 - `AiService`：统一入口，先过限流 → 缓存 → single-flight → provider；按功能构造 Prompt（集中 `PromptBuilder`）；JSON 响应做容错提取（截取首个 `{...}` 并 `JsonSerializer` 反序列化，失败回退纯文本）。
 - API Key 存储：设置页保存时用 `DpapiSecretStore.Protect(key)` → Base64 写入 `user_settings.ai_api_key_protected`；调用时解密到内存；界面仅显示掩码。
-- 环境变量覆盖（可选）：`SHIYU_LLM_BASE_URL` / `SHIYU_LLM_API_KEY` / `SHIYU_LLM_MODEL` 优先于数据库配置，方便开发与临时注入。
+- 环境变量覆盖（可选）：`SHIYU_AI_BASE_URL` / `SHIYU_AI_API_KEY` / `SHIYU_AI_MODEL`（也兼容 `OPENAI_*`）优先于数据库配置，方便开发与临时注入。
 
 ---
 
@@ -277,10 +276,10 @@ public interface ILlmProvider
 | --- | --- | --- |
 | 数据目录 | `%LOCALAPPDATA%\Shiyu\` | 自动创建 |
 | 数据库 | `%LOCALAPPDATA%\Shiyu\shiyu.db` | SQLite WAL |
-| 日志 | `%LOCALAPPDATA%\Shiyu\logs\shiyu-YYYYMMDD.log` | 保留 14 天 |
+| 日志 | `%LOCALAPPDATA%\Shiyu\logs\shiyu.log` | 超过 2MB 轮转为 `.old` |
 | 导出文件 | 用户通过保存对话框选择 | JSON |
 | `SHIYU_DATA_DIR` | 空 | 可选：覆盖数据目录（便于测试/便携） |
-| `SHIYU_LLM_BASE_URL` / `SHIYU_LLM_API_KEY` / `SHIYU_LLM_MODEL` | 空 | 可选：覆盖 AI 配置 |
+| `SHIYU_AI_BASE_URL` / `SHIYU_AI_API_KEY` / `SHIYU_AI_MODEL` | 空 | 可选：覆盖 AI 配置（也兼容 `OPENAI_*`） |
 | `SHIYU_AI_RATE_LIMIT_PER_MIN` | `10` | AI 限流 |
 | `SHIYU_AI_GLOBAL_CONCURRENCY` | `4` | AI 并发上限 |
 | `SHIYU_LOG_LEVEL` | `Info` | 日志级别 |

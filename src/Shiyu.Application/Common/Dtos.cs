@@ -64,7 +64,10 @@ public sealed record StatsOverviewDto(
     int TotalMinutes, int TotalReviews, double Accuracy, int MasteredCount,
     MasteryDistribution Distribution, IReadOnlyList<DayCount> Daily14,
     IReadOnlyList<HeatCell> Heatmap, IReadOnlyList<DayCount> Forecast,
-    WeeklyReportDto WeeklyReport);
+    WeeklyReportDto WeeklyReport)
+{
+    public int LongestStreakDays { get; init; }
+}
 
 public sealed record AchievementDto(
     string Id, string Icon, string Title, string Description,

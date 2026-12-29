@@ -288,6 +288,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IPageViewModel
                 : "未配置 · 将使用内置模板降级";
             AiMessage = snapshot.AiConfigured ? "配置已保存（API Key 使用 Windows DPAPI 加密）。" : "已保存，但 Base URL / API Key / Model 尚未填全，AI 功能仍走降级模板。";
         }
+        catch (Exception ex)
+        {
+            AiMessage = "保存失败：" + ex.Message;
+        }
         finally
         {
             IsAiBusy = false;
@@ -317,6 +321,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IPageViewModel
             }
             var resp = await _llm.CompleteAsync(new LlmRequest(new[] { new LlmMessage("user", "Reply with OK only.") }, 0, 8), cfg);
             AiMessage = resp.Degraded ? $"连接失败：{resp.Error ?? "未知错误"}" : $"连接成功！模型 {resp.Model} 返回：{resp.Content.Trim()}";
+        }
+        catch (Exception ex)
+        {
+            AiMessage = "测试失败：" + ex.Message;
         }
         finally
         {
@@ -410,6 +418,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IPageViewModel
             await _data.ResetAllAsync(_userId);
             DataMessage = "学习进度与对话记录已清空。";
             _nav.NotifyProfileChanged();
+        }
+        catch (Exception ex)
+        {
+            DataMessage = "清空失败：" + ex.Message;
         }
         finally
         {

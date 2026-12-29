@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Shiyu.Application.Common;
+using Shiyu.Application.Stats;
 using Shiyu.Domain;
 using Shiyu.Domain.Abstractions;
 
@@ -25,6 +26,7 @@ public sealed class AiService
     private readonly Queue<DateTimeOffset> _rateWindow = new();
     private readonly object _rateLock = new();
     private readonly SemaphoreSlim _globalGate;
+    private readonly int _rateLimitPerMinute;
 
     public AiService(ILlmProvider llm, IAiConfigResolver resolver, ISettingsRepository settings, IWordbookRepository books,
         IWordRepository words, IAiCacheRepository cache, IStudyRepository study, IAppMetaRepository meta,
@@ -40,13 +42,15 @@ public sealed class AiService
         _meta = meta;
         _clock = clock;
         _log = log;
-        _globalGate = new SemaphoreSlim((options ?? new AiOptions()).GlobalConcurrency);
+        var opts = options ?? new AiOptions();
+        _rateLimitPerMinute = Math.Max(1, opts.RateLimitPerMinute);
+        _globalGate = new SemaphoreSlim(Math.Max(1, opts.GlobalConcurrency));
     }
 
     private async Task<AiConnectionConfig> ResolveAsync(string userId, CancellationToken ct)
         => _resolver.Resolve(await _settings.GetAsync(userId, ct) ?? new UserSettings { UserId = userId });
 
-    /// <summary>滑动窗口限流（每分钟 10 次），避免误触上游限流；超限直接降级。</summary>
+    /// <summary>滑动窗口限流（默认每分钟 10 次，可由 AiOptions.RateLimitPerMinute 配置），避免误触上游限流；超限直接降级。</summary>
     private bool TryConsumeRateLimit()
     {
         var now = _clock.UtcNow;
@@ -54,10 +58,21 @@ public sealed class AiService
         {
             while (_rateWindow.Count > 0 && (now - _rateWindow.Peek()) > TimeSpan.FromMinutes(1))
                 _rateWindow.Dequeue();
-            if (_rateWindow.Count >= 10) return false;
+            if (_rateWindow.Count >= _rateLimitPerMinute) return false;
             _rateWindow.Enqueue(now);
             return true;
         }
+    }
+
+    private async Task<string> ResolveLevelLabelAsync(string userId, CancellationToken ct)
+    {
+        var level = (await _settings.GetAsync(userId, ct))?.Level;
+        return level switch
+        {
+            "初" => "初级（A2-B1）",
+            "高" => "高级（B2-C1）",
+            _ => "中级（B1-B2）",
+        };
     }
 
     /// <summary>单飞去重：同一 key 的并发请求只打一次上游。</summary>
@@ -120,6 +135,10 @@ public sealed class AiService
             if (resp.Degraded || string.IsNullOrWhiteSpace(resp.Content)) return null;
             return parse(resp.Content);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Error("LLM 调用失败，走降级模板", ex);
@@ -136,7 +155,7 @@ public sealed class AiService
         if (word is null)
             return new AiWordCard("", "", "", Array.Empty<AiExample>(), "", "", true, false);
 
-        var cacheKey = $"word:{wordId}";
+        var cacheKey = $"u:{userId}:word:{wordId}";
         var now = _clock.UtcNow;
         var cached = await _cache.GetAsync(cacheKey, now, ct);
         if (cached is not null && TryParseCard(cached.Content, word, out var cachedCard))
@@ -151,7 +170,8 @@ public sealed class AiService
             var fresh = await _cache.GetAsync(cacheKey, _clock.UtcNow, token);
             if (fresh is not null && TryParseCard(fresh.Content, word, out var c2)) return c2! with { FromCache = true };
 
-            var parsed = await CallLlmAsync(userId, PromptBuilder.WordCard(word.Spelling, word.PhoneticUs, word.MeaningCn, word.ExampleEn, "中级", word.Collocation, word.Synonyms), ParseWordCard, token);
+            var levelLabel = await ResolveLevelLabelAsync(userId, token);
+            var parsed = await CallLlmAsync(userId, PromptBuilder.WordCard(word.Spelling, word.PhoneticUs, word.MeaningCn, word.ExampleEn, levelLabel, word.Collocation, word.Synonyms), ParseWordCard, token);
             if (parsed is null) return BuildFallbackCard(word);
             await _cache.SetAsync(new AiCacheEntry
             {
@@ -249,8 +269,9 @@ public sealed class AiService
     {
         query = (query ?? "").Trim();
         if (query.Length == 0) return new AiDefinition("", "", "", "", "", "", true, false);
+        if (query.Length > 200) query = query[..200];
 
-        var cacheKey = $"define:{query.ToLowerInvariant()}";
+        var cacheKey = $"u:{userId}:define:{query.ToLowerInvariant()}";
         var cached = await _cache.GetAsync(cacheKey, _clock.UtcNow, ct);
         if (cached is not null && TryReadPersistedDefinition(cached.Content, out var cachedDef))
             return cachedDef! with { Word = string.IsNullOrWhiteSpace(cachedDef.Word) ? query : cachedDef.Word, FromCache = true };
@@ -360,7 +381,7 @@ public sealed class AiService
     {
         try
         {
-            var key = "counter:writing:" + userId;
+            var key = AchievementService.WritingCounterPrefix + userId;
             var cur = int.TryParse(await _meta.GetAsync(key, ct), out var v) ? v : 0;
             await _meta.SetAsync(key, (cur + 1).ToString(), ct);
         }
@@ -421,7 +442,8 @@ public sealed class AiService
         var words = targetWords.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct().Take(5).ToList();
         if (words.Count == 0) words = new List<string> { "sustainable", "significant", "demonstrate" };
 
-        var parsed = await CallLlmAsync(userId, PromptBuilder.Reading("中级", words), (content) =>
+        var levelLabel = await ResolveLevelLabelAsync(userId, ct);
+        var parsed = await CallLlmAsync(userId, PromptBuilder.Reading(levelLabel, words), (content) =>
         {
             try
             {
@@ -551,7 +573,7 @@ public sealed class AiService
         {
             var req = PromptBuilder.Chat(scene, level, history, userMessage);
             var stream = _llm.StreamAsync(req, cfg, ct);
-            return StreamHandle.From(stream);
+            return StreamHandle.From(stream, () => _globalGate.Release());
         }
         catch (Exception ex)
         {
@@ -560,9 +582,6 @@ public sealed class AiService
             return StreamHandle.Fallback(FallbackChatReply(scene, userMessage), "AI 暂不可用，已使用本地降级回复。");
         }
     }
-
-    /// <summary>当流结束后由调用方释放全局并发额度。</summary>
-    public void ReleaseConcurrency() => _globalGate.Release();
 
     public static string FallbackChatReply(string scene, string userMessage)
     {
@@ -586,26 +605,52 @@ public sealed class AiService
         => e.TryGetProperty(name, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.ToString()) : "";
 }
 
-/// <summary>AI 流式回复句柄：正常流或降级单条流。</summary>
-public sealed class StreamHandle
+/// <summary>AI 流式回复句柄：正常流或降级单条流；Dispose 会归还并发额度（可重复调用）。</summary>
+public sealed class StreamHandle : IDisposable
 {
     public IAsyncEnumerable<string> Chunks { get; }
     public bool IsFallback { get; }
     public string? Notice { get; }
     public bool IsFromLlm { get; }
+    private readonly Action? _onDispose;
 
-    private StreamHandle(IAsyncEnumerable<string> chunks, bool isFallback, string? notice, bool isFromLlm)
+    private StreamHandle(IAsyncEnumerable<string> chunks, bool isFallback, string? notice, bool isFromLlm, Action? onDispose = null)
     {
         Chunks = chunks;
         IsFallback = isFallback;
         Notice = notice;
         IsFromLlm = isFromLlm;
+        _onDispose = onDispose;
     }
 
-    public static StreamHandle From(IAsyncEnumerable<string> chunks) => new(chunks, false, null, true);
+    public static StreamHandle From(IAsyncEnumerable<string> chunks, Action? onDispose = null)
+    {
+        if (onDispose is null) return new StreamHandle(chunks, false, null, true);
+        var released = 0;
+        void ReleaseOnce()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0) onDispose();
+        }
+        return new StreamHandle(ReleaseOnComplete(chunks, ReleaseOnce), false, null, true, ReleaseOnce);
+    }
 
     public static StreamHandle Fallback(string reply, string notice)
         => new(AsSingleChunk(reply), true, notice, false);
+
+    public void Dispose() => _onDispose?.Invoke();
+
+    private static async IAsyncEnumerable<string> ReleaseOnComplete(IAsyncEnumerable<string> source, Action release)
+    {
+        try
+        {
+            await foreach (var chunk in source.ConfigureAwait(false))
+                yield return chunk;
+        }
+        finally
+        {
+            release();
+        }
+    }
 
     private static async IAsyncEnumerable<string> AsSingleChunk(string text)
     {

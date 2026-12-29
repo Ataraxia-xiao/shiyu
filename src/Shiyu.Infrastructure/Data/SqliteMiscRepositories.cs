@@ -239,6 +239,14 @@ public sealed class SqliteAiCacheRepository : IAiCacheRepository
     public Task SetAsync(AiCacheEntry entry, CancellationToken ct = default)
         => _db.WriteAsync(async (conn, tx) =>
         {
+            // 顺手清理已过期缓存，避免表无限增长
+            await using (var clean = conn.CreateCommand())
+            {
+                clean.Transaction = tx;
+                clean.CommandText = "DELETE FROM ai_cache WHERE expires_at <= $now";
+                clean.Parameters.AddWithValue("$now", DbConvert.Iso(entry.CreatedAt));
+                await clean.ExecuteNonQueryAsync(ct);
+            }
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = @"INSERT INTO ai_cache(cache_key, feature, content, model, created_at, expires_at)
@@ -250,6 +258,17 @@ ON CONFLICT(cache_key) DO UPDATE SET feature = excluded.feature, content = exclu
             cmd.Parameters.AddWithValue("$m", entry.Model);
             cmd.Parameters.AddWithValue("$cr", DbConvert.Iso(entry.CreatedAt));
             cmd.Parameters.AddWithValue("$ex", DbConvert.Iso(entry.ExpiresAt));
+            await cmd.ExecuteNonQueryAsync(ct);
+        }, ct);
+
+    public Task DeleteByPrefixAsync(string prefix, CancellationToken ct = default)
+        => _db.WriteAsync(async (conn, tx) =>
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = @"DELETE FROM ai_cache WHERE cache_key LIKE $p ESCAPE '\'";
+            var escaped = prefix.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            cmd.Parameters.AddWithValue("$p", escaped + "%");
             await cmd.ExecuteNonQueryAsync(ct);
         }, ct);
 }

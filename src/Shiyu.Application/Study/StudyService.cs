@@ -62,14 +62,15 @@ public sealed class StudyService
         var reviewCount = Math.Min(due, target);
         var newCount = Math.Min(newAvail, Math.Max(0, target - reviewCount));
         var est = TimeBudget.EstimateMinutes(reviewCount, newCount, mode);
-        return new PlanPreviewDto(est, mode, reviewCount, newCount, est, due, newAvail);
+        // 词数排课没有分钟预算，BudgetMinutes 固定为 0，预计耗时见 EstimatedMinutes
+        return new PlanPreviewDto(0, mode, reviewCount, newCount, est, due, newAvail);
     }
 
-    /// <summary>按总词数创建词卡学习会话；词数目标包含到期复习与新词。</summary>
+    /// <summary>按总词数创建词卡学习会话；词数目标包含到期复习与新词，仅支持标准词卡模式。</summary>
     public async Task<StudySessionDto> CreateWordSessionAsync(string userId, int targetWords, StudyMode mode = StudyMode.Standard, CancellationToken ct = default)
     {
         if (mode != StudyMode.Standard)
-            return await CreateSessionAsync(userId, Math.Clamp(targetWords, 1, 240), mode, ct);
+            throw new ArgumentException("按词数排课仅支持标准词卡模式（其他模式请按分钟预算创建会话）", nameof(mode));
 
         var preview = await GetWordPlanPreviewAsync(userId, targetWords, mode, ct);
         var now = _clock.UtcNow;
@@ -160,8 +161,11 @@ public sealed class StudyService
             var existingLog = await _study.GetLogAsync(reviewId, ct);
             if (existingLog is not null)
             {
+                if (!string.Equals(existingLog.UserId, userId, StringComparison.Ordinal))
+                    return ReviewOutcome.Fail("reviewId 已被其他档案使用");
                 var stored = await _study.GetStateAsync(userId, existingLog.WordId, ct);
                 var s = string.IsNullOrEmpty(sessionId) ? null : await _study.GetSessionAsync(sessionId, ct);
+                if (s is not null && s.UserId != userId) s = null;
                 return new ReviewOutcome(true, true, null, existingLog.WordId, stored?.State ?? existingLog.NextState,
                     stored?.DueAt, s?.ReviewedCount ?? 0, s?.AgainCount ?? 0, s?.NewCount ?? 0, false);
             }
@@ -192,6 +196,7 @@ public sealed class StudyService
 
             var commit = await _study.CommitReviewAsync(log, nextEntity, wasNew, ct);
             var session = string.IsNullOrEmpty(sessionId) ? null : await _study.GetSessionAsync(sessionId, ct);
+            if (session is not null && session.UserId != userId) session = null;
 
             if (!commit.Inserted)
             {
@@ -218,9 +223,16 @@ public sealed class StudyService
     public async Task<SessionSummary> FinishSessionAsync(string userId, string sessionId, CancellationToken ct = default)
     {
         var now = _clock.UtcNow;
-        await _study.FinishSessionAsync(sessionId, now, ct);
         var session = await _study.GetSessionAsync(sessionId, ct);
-        if (session is null) return new SessionSummary(sessionId, 0, 0, 0, 0, 0, false, 0);
+        if (session is null || session.UserId != userId)
+            return new SessionSummary(sessionId, 0, 0, 0, 0, 0, false, 0);
+
+        // 只有完成计划中的卡片才标记 Completed；中途退出标记 Abandoned，避免解锁“完成极速复习”等成就
+        var completed = session.PlannedCount > 0 && session.ReviewedCount >= session.PlannedCount;
+        if (completed)
+            await _study.FinishSessionAsync(sessionId, userId, now, ct);
+        else
+            await _study.AbandonSessionAsync(sessionId, userId, now, ct);
 
         var reviewed = session.ReviewedCount;
         var again = session.AgainCount;

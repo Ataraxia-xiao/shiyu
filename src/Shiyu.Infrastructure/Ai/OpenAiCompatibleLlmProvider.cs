@@ -63,6 +63,11 @@ public sealed class OpenAiCompatibleLlmProvider : ILlmProvider, IDisposable
             var content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
             return new LlmResponse(content, config.Model, false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 调用方主动取消：向上传播，不伪装成超时降级
+            throw;
+        }
         catch (OperationCanceledException)
         {
             return new LlmResponse("", config.Model, true, "请求超时");
@@ -78,63 +83,53 @@ public sealed class OpenAiCompatibleLlmProvider : ILlmProvider, IDisposable
         if (!config.IsConfigured) yield break;
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(Math.Max(10000, config.TimeoutMs));
+        timeoutCts.CancelAfter(Math.Max(3000, config.TimeoutMs));
 
-        HttpRequestMessage? req = null;
-        HttpResponseMessage? resp = null;
-        Stream? stream = null;
-        StreamReader? reader = null;
-        string? connectError = null;
+        using var req = new HttpRequestMessage(HttpMethod.Post, Endpoint(config));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        req.Headers.Accept.ParseAdd("text/event-stream");
+        req.Content = new StringContent(JsonSerializer.Serialize(BuildBody(request, config, true)), Encoding.UTF8, "application/json");
+
+        HttpResponseMessage resp;
         try
         {
-            req = new HttpRequestMessage(HttpMethod.Post, Endpoint(config));
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
-            req.Content = new StringContent(JsonSerializer.Serialize(BuildBody(request, config, true)), Encoding.UTF8, "application/json");
             resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException("请求超时");
+        }
+
+        using (resp)
+        {
             if (!resp.IsSuccessStatusCode)
-            {
-                connectError = $"上游返回 HTTP {(int)resp.StatusCode}";
-            }
-            else
-            {
-                stream = await resp.Content.ReadAsStreamAsync(timeoutCts.Token);
-                reader = new StreamReader(stream, Encoding.UTF8);
-            }
-        }
-        catch (Exception ex)
-        {
-            connectError = $"请求失败：{ex.Message}";
-        }
+                throw new HttpRequestException($"上游返回 HTTP {(int)resp.StatusCode}");
 
-        if (connectError is not null || reader is null)
-        {
-            reader?.Dispose();
-            stream?.Dispose();
-            resp?.Dispose();
-            req?.Dispose();
-            yield return $"[错误] {connectError ?? "未获得响应流"}";
-            yield break;
-        }
-
-        try
-        {
+            await using var stream = await resp.Content.ReadAsStreamAsync(timeoutCts.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var idleTimeoutMs = Math.Max(10000, config.TimeoutMs);
             while (true)
             {
-                string? line = null;
-                string? readError = null;
+                // 每次读取前重置空闲超时，避免长回复被整体超时截断
+                timeoutCts.CancelAfter(idleTimeoutMs);
+                string? line;
                 try
                 {
                     line = await reader.ReadLineAsync(timeoutCts.Token);
                 }
-                catch (Exception ex)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    readError = ex.Message;
+                    throw;
                 }
-                if (readError is not null)
+                catch (OperationCanceledException)
                 {
-                    yield return $"\n[连接中断] {readError}";
-                    yield break;
+                    throw new TimeoutException("流式读取超时");
                 }
+
                 if (line is null) break;
                 if (line.Length == 0 || line.StartsWith(':')) continue;
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
@@ -155,13 +150,6 @@ public sealed class OpenAiCompatibleLlmProvider : ILlmProvider, IDisposable
                 catch { /* 忽略单条坏数据 */ }
                 if (!string.IsNullOrEmpty(delta)) yield return delta;
             }
-        }
-        finally
-        {
-            reader.Dispose();
-            stream?.Dispose();
-            resp?.Dispose();
-            req?.Dispose();
         }
     }
 

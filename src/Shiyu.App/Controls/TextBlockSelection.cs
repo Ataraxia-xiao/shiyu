@@ -191,6 +191,11 @@ public sealed class TextBlockSelection
             }
             rects.Add(new Rect(caret.X, caret.Y, 0, caret.Height));
         }
+        // 单字符/行尾选区可能出现零宽矩形，补一个可见宽度
+        for (var i = 0; i < rects.Count; i++)
+        {
+            if (rects[i].Width < 1) rects[i] = new Rect(rects[i].X, rects[i].Y, 2, rects[i].Height);
+        }
         return rects;
     }
 }

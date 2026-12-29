@@ -19,6 +19,11 @@
     <SolidColorBrush x:Key="LineStrongBrush" Color="#D8D2C3" />
     <SolidColorBrush x:Key="TrackBrush" Color="#ECE7DB" />
     <SolidColorBrush x:Key="SelectionBrush" Color="#591F6F5C" />
+    <SolidColorBrush x:Key="Heat0Brush" Color="#EEEADF" />
+    <SolidColorBrush x:Key="Heat1Brush" Color="#CBE7DD" />
+    <SolidColorBrush x:Key="Heat2Brush" Color="#93CDBB" />
+    <SolidColorBrush x:Key="Heat3Brush" Color="#4FA98F" />
+    <SolidColorBrush x:Key="Heat4Brush" Color="#1F6F5C" />
     <LinearGradientBrush x:Key="BrandGradientBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#1F6F5C" Offset="0" />
         <GradientStop Color="#2E8B74" Offset="1" />

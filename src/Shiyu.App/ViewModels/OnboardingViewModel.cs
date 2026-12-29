@@ -25,6 +25,7 @@ public sealed partial class OnboardingViewModel : ObservableObject
     private readonly WordbookService _books;
 
     public event Action? Completed;
+    private bool _completing;
 
     [ObservableProperty] private int step = 1;
     [ObservableProperty] private string stepLabel = "第 1 / 3 步";
@@ -161,10 +162,19 @@ public sealed partial class OnboardingViewModel : ObservableObject
             return;
         }
 
-        var user = await _profiles.GetCurrentUserAsync();
-        var bookIds = Books.Where(b => b.IsSelected).Select(b => b.Id).ToList();
-        await _profiles.CompleteOnboardingAsync(user.Id, bookIds, SelectedWords, SelectedLevel);
-        foreach (var id in bookIds) await _books.EnrollAsync(user.Id, id);
-        Completed?.Invoke();
+        if (_completing) return;
+        _completing = true;
+        try
+        {
+            var user = await _profiles.GetCurrentUserAsync();
+            var bookIds = Books.Where(b => b.IsSelected).Select(b => b.Id).ToList();
+            // 引导完成与选书入册在 ProfileService 中一并处理
+            await _profiles.CompleteOnboardingAsync(user.Id, bookIds, SelectedWords, SelectedLevel);
+            Completed?.Invoke();
+        }
+        finally
+        {
+            _completing = false;
+        }
     }
 }

@@ -21,10 +21,11 @@ public sealed class WordbookService
         var books = await _books.ListVisibleAsync(userId, ct);
         var enrolled = (await _books.GetEnrolledBookIdsAsync(userId, ct)).ToHashSet();
         var learned = await _books.CountLearnedPerBookAsync(userId, ct);
+        var totals = await _books.CountWordsPerBookAsync(ct);
         var list = new List<WordbookSummary>();
         foreach (var b in books)
         {
-            var total = await _books.CountWordsAsync(b.Id, ct);
+            totals.TryGetValue(b.Id, out var total);
             learned.TryGetValue(b.Id, out var l);
             list.Add(new WordbookSummary(b.Id, b.Slug, b.Title, b.Description, b.Level, b.Tags, b.IsBuiltin, enrolled.Contains(b.Id), total, l));
         }
@@ -85,7 +86,17 @@ public sealed class WordbookService
             OwnerUserId = userId,
             CreatedAt = _clock.UtcNow,
         };
-        await _books.InsertBookAsync(book, ct);
+        try
+        {
+            await _books.InsertBookAsync(book, ct);
+        }
+        catch
+        {
+            // 并发首次创建同一 slug 时，回读已创建的个人词库
+            var raced = await _books.GetBySlugAsync(slug, ct);
+            if (raced is not null) return raced;
+            throw;
+        }
         await _books.EnrollAsync(userId, book.Id, _clock.UtcNow, ct);
         return book;
     }
@@ -104,19 +115,26 @@ public sealed class WordbookService
     {
         var book = await _books.GetByIdAsync(bookId, ct);
         if (book is null) return new ImportResult(0, 0, 1, new[] { "目标词书不存在" });
+        if (book.IsBuiltin || (book.OwnerUserId is not null && !string.Equals(book.OwnerUserId, userId, StringComparison.Ordinal)))
+            return new ImportResult(0, 0, 1, new[] { "只能导入到自己的词书（内置词书不可修改）" });
 
         var (words, errors) = WordImportParser.Parse(fileName, content);
+        var existingIds = (await _books.GetWordsAsync(bookId, ct)).Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
         int added = 0, skipped = 0;
         foreach (var w in words)
         {
             try
             {
                 var stored = await _books.UpsertWordAsync(w, ct);
-                var before = await _books.CountWordsAsync(bookId, ct);
-                await _books.AddWordToBookAsync(bookId, stored.Id, -1, ct);
-                var after = await _books.CountWordsAsync(bookId, ct);
-                if (after > before) added++;
-                else skipped++;
+                if (existingIds.Add(stored.Id))
+                {
+                    await _books.AddWordToBookAsync(bookId, stored.Id, -1, ct);
+                    added++;
+                }
+                else
+                {
+                    skipped++;
+                }
             }
             catch (Exception ex)
             {

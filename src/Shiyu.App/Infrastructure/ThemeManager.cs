@@ -15,6 +15,8 @@ public static class ThemeManager
         ["RoseBrush"] = "#C95B5B", ["RoseSoftBrush"] = "#F8E7E5", ["VioletBrush"] = "#5A6EA8",
         ["LineBrush"] = "#E7E2D6", ["LineStrongBrush"] = "#D8D2C3", ["TrackBrush"] = "#ECE7DB",
         ["SelectionBrush"] = "#591F6F5C",
+        ["Heat0Brush"] = "#EEEADF", ["Heat1Brush"] = "#CBE7DD", ["Heat2Brush"] = "#93CDBB",
+        ["Heat3Brush"] = "#4FA98F", ["Heat4Brush"] = "#1F6F5C",
     };
 
     private static readonly Dictionary<string, string> Dark = new()
@@ -26,6 +28,8 @@ public static class ThemeManager
         ["RoseBrush"] = "#E27D7D", ["RoseSoftBrush"] = "#3A2523", ["VioletBrush"] = "#8A9EDB",
         ["LineBrush"] = "#2C3832", ["LineStrongBrush"] = "#3A4740", ["TrackBrush"] = "#2A342F",
         ["SelectionBrush"] = "#594FBF9F",
+        ["Heat0Brush"] = "#232C28", ["Heat1Brush"] = "#1E4438", ["Heat2Brush"] = "#2C6B57",
+        ["Heat3Brush"] = "#3F9A7E", ["Heat4Brush"] = "#6BD3B4",
     };
 
     public static bool IsDark { get; private set; }

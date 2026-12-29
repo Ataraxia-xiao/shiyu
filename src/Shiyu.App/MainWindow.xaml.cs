@@ -1,5 +1,4 @@
-﻿using System.Text;
-using System.Windows;
+﻿﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -166,7 +165,9 @@ public partial class MainWindow : Window
                 var blockText = GetTextBlockText(textBlock);
                 if (pointer is not null && blockText.Length > 0)
                 {
-                    var offset = textBlock.ContentStart.GetOffsetToPosition(pointer);
+                    // 用 TextRange 前缀文本长度作为下标，与 GetTextBlockText 的拼接规则一致，
+                    // 避免富文本（多个 Run）时 TextPointer 符号偏移与字符串下标错位
+                    var offset = new TextRange(textBlock.ContentStart, pointer).Text.Length;
                     term = SelectionWordExtractor.ExtractWordAt(blockText, offset);
                 }
             }
@@ -210,23 +211,11 @@ public partial class MainWindow : Window
         catch { /* 查词失败不打断主流程 */ }
     }
 
-    /// <summary>TextBlock 使用 Inlines（如 MarkdownTextBlock）时 Text 属性为空，需要按 Run 顺序拼接全文。</summary>
+    /// <summary>TextBlock 使用 Inlines（如 MarkdownTextBlock）时 Text 属性为空，按 TextRange 取全文保证下标一致。</summary>
     private static string GetTextBlockText(TextBlock block)
     {
         if (!string.IsNullOrEmpty(block.Text)) return block.Text;
-        var sb = new StringBuilder();
-        AppendInlines(block.Inlines, sb);
-        return sb.ToString();
-    }
-
-    private static void AppendInlines(InlineCollection inlines, StringBuilder sb)
-    {
-        foreach (var inline in inlines)
-        {
-            if (inline is Run run) sb.Append(run.Text);
-            else if (inline is LineBreak) sb.Append('\n');
-            else if (inline is Span span) AppendInlines(span.Inlines, sb);
-        }
+        return new TextRange(block.ContentStart, block.ContentEnd).Text;
     }
 
     private static bool IsInsideInteractive(DependencyObject element)

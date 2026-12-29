@@ -55,6 +55,17 @@ FROM wordbooks WHERE is_builtin = 1 OR owner_user_id = $u ORDER BY is_builtin DE
             return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
         }, ct);
 
+    public Task<IReadOnlyDictionary<string, int>> CountWordsPerBookAsync(CancellationToken ct = default)
+        => _db.ReadAsync(async conn =>
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT book_id, COUNT(*) FROM wordbook_words GROUP BY book_id";
+            var dict = new Dictionary<string, int>();
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) dict[r.GetString(0)] = r.GetInt32(1);
+            return (IReadOnlyDictionary<string, int>)dict;
+        }, ct);
+
     public Task<IReadOnlyList<Word>> GetWordsAsync(string bookId, CancellationToken ct = default)
         => _db.ReadAsync(async conn =>
         {
@@ -165,7 +176,9 @@ VALUES($id, $slug, $title, $desc, $level, $tags, $builtin, $owner, $created)";
   example_en = CASE WHEN example_en = '' THEN $en ELSE example_en END,
   example_cn = CASE WHEN example_cn = '' THEN $cn ELSE example_cn END,
   mnemonic = CASE WHEN mnemonic = '' THEN $mn ELSE mnemonic END,
-  difficulty = $diff, tags = CASE WHEN tags = '' THEN $tags ELSE tags END
+  collocation = CASE WHEN collocation = '' THEN $col ELSE collocation END,
+  synonyms = CASE WHEN synonyms = '' THEN $syn ELSE synonyms END,
+  tags = CASE WHEN tags = '' THEN $tags ELSE tags END
 WHERE id = $id";
                     BindWordParams(upd, word);
                     upd.Parameters.AddWithValue("$id", existingId);
@@ -179,8 +192,8 @@ WHERE id = $id";
             await using (var ins = conn.CreateCommand())
             {
                 ins.Transaction = tx;
-                ins.CommandText = @"INSERT INTO words(id, spelling, phonetic_uk, phonetic_us, part_of_speech, meaning_cn, example_en, example_cn, mnemonic, difficulty, tags)
-VALUES($id, $spelling, $puk, $pus, $pos, $m, $en, $cn, $mn, $diff, $tags)";
+                ins.CommandText = @"INSERT INTO words(id, spelling, phonetic_uk, phonetic_us, part_of_speech, meaning_cn, example_en, example_cn, mnemonic, difficulty, tags, collocation, synonyms)
+VALUES($id, $spelling, $puk, $pus, $pos, $m, $en, $cn, $mn, $diff, $tags, $col, $syn)";
                 ins.Parameters.AddWithValue("$id", id);
                 ins.Parameters.AddWithValue("$spelling", word.Spelling.Trim());
                 BindWordParams(ins, word);
@@ -201,6 +214,8 @@ VALUES($id, $spelling, $puk, $pus, $pos, $m, $en, $cn, $mn, $diff, $tags)";
         cmd.Parameters.AddWithValue("$mn", word.Mnemonic ?? "");
         cmd.Parameters.AddWithValue("$diff", Math.Clamp(word.Difficulty, 1, 5));
         cmd.Parameters.AddWithValue("$tags", word.Tags ?? "");
+        cmd.Parameters.AddWithValue("$col", word.Collocation ?? "");
+        cmd.Parameters.AddWithValue("$syn", word.Synonyms ?? "");
     }
 
     public Task AddWordToBookAsync(string bookId, string wordId, int position, CancellationToken ct = default)

@@ -31,7 +31,8 @@ public sealed class FileAppLogger : IAppLogger
     {
         try
         {
-            var line = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {message}" + (ex is null ? "" : $" | {ex.GetType().Name}: {ex.Message}");
+            var detail = ex is null ? "" : " | " + ex.ToString().Replace("\r", "").Replace("\n", " | ");
+            var line = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {message}" + detail;
             lock (_gate)
             {
                 if (File.Exists(_logPath) && new FileInfo(_logPath).Length > 2 * 1024 * 1024)
@@ -43,7 +44,7 @@ public sealed class FileAppLogger : IAppLogger
     }
 }
 
-/// <summary>本地密码哈希：PBKDF2-SHA256，10 万次迭代 + 随机盐，格式 pbkdf2$迭代$盐$哈希。</summary>
+    /// <summary>本地密码哈希：PBKDF2-SHA256，12 万次迭代 + 随机盐，格式 pbkdf2$迭代$盐$哈希。</summary>
 public sealed class Pbkdf2PasswordHasher : IPasswordHasher
 {
     private const int Iterations = 120_000;
@@ -61,9 +62,10 @@ public sealed class Pbkdf2PasswordHasher : IPasswordHasher
         {
             var parts = hash.Split('$');
             if (parts.Length != 4 || parts[0] != "pbkdf2") return false;
-            var iterations = int.Parse(parts[1]);
+            if (!int.TryParse(parts[1], out var iterations) || iterations < 10_000 || iterations > 1_000_000) return false;
             var salt = Convert.FromBase64String(parts[2]);
             var expected = Convert.FromBase64String(parts[3]);
+            if (salt.Length is < 8 or > 64 || expected.Length is < 16 or > 64) return false;
             var actual = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, expected.Length);
             return CryptographicOperations.FixedTimeEquals(actual, expected);
         }
@@ -120,32 +122,4 @@ public sealed class AiConfigResolver : IAiConfigResolver
 
     private static string FirstNonEmpty(params string?[] values)
         => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "";
-}
-
-/// <summary>轻量内存缓存（TTL），用于会话级数据（如 AI 最近结果）。</summary>
-public sealed class MemoryCacheStore : ICacheStore
-{
-    private readonly global::System.Collections.Concurrent.ConcurrentDictionary<string, (object Value, DateTimeOffset Expires)> _map = new();
-    private readonly IClock _clock;
-
-    public MemoryCacheStore(IClock clock) => _clock = clock;
-
-    public bool TryGet<T>(string key, out T? value)
-    {
-        if (_map.TryGetValue(key, out var entry) && entry.Expires > _clock.UtcNow)
-        {
-            value = (T)entry.Value;
-            return true;
-        }
-        _map.TryRemove(key, out _);
-        value = default;
-        return false;
-    }
-
-    public void Set<T>(string key, T value, TimeSpan ttl)
-        => _map[key] = (value!, _clock.UtcNow.Add(ttl));
-
-    public void Remove(string key) => _map.TryRemove(key, out _);
-
-    public void Clear() => _map.Clear();
 }

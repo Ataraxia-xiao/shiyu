@@ -46,6 +46,10 @@ public sealed partial class WordbooksViewModel : ObservableObject, IPageViewMode
     {
         var user = await _profiles.GetCurrentUserAsync();
         _userId = user.Id;
+        // 每次进入词书页重置预览状态，避免上次预览的词书成为隐式导入目标
+        IsPreviewVisible = false;
+        _previewBookId = "";
+        PreviewWords.Clear();
         await ReloadAsync();
         StatusMessage = "";
     }
@@ -115,7 +119,12 @@ public sealed partial class WordbooksViewModel : ObservableObject, IPageViewMode
     }
 
     [RelayCommand]
-    private void ClosePreview() => IsPreviewVisible = false;
+    private void ClosePreview()
+    {
+        IsPreviewVisible = false;
+        _previewBookId = "";
+        PreviewWords.Clear();
+    }
 
     [RelayCommand]
     private async Task AddSearchWordToPersonal(Word word)

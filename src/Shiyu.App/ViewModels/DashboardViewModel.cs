@@ -26,6 +26,8 @@ public sealed partial class DashboardViewModel : ObservableObject, IPageViewMode
     private readonly StatsService _stats;
     private readonly SettingsService _settings;
     private readonly AppNavigation _nav;
+    private string _userId = ProfileService.LocalUserId;
+    private int _previewVersion;
 
     [ObservableProperty] private string greeting = "你好，今天想刷多少词？";
     [ObservableProperty] private string dateChip = "";
@@ -111,6 +113,7 @@ public sealed partial class DashboardViewModel : ObservableObject, IPageViewMode
     public async Task InitializeAsync(object? arg)
     {
         var user = await _profiles.GetCurrentUserAsync();
+        _userId = user.Id;
         var now = DateTimeOffset.Now;
         var hello = now.Hour < 12 ? "上午好" : now.Hour < 18 ? "下午好" : "晚上好";
         Greeting = $"{hello}，今天想刷多少词？";
@@ -167,24 +170,30 @@ public sealed partial class DashboardViewModel : ObservableObject, IPageViewMode
 
     private async Task RefreshPreviewAsync()
     {
+        var version = ++_previewVersion;
         var user = await _profiles.GetCurrentUserAsync();
         if (IsWordPlan)
         {
-            var p = await _study.GetWordPlanPreviewAsync(user.Id, SelectedWordCount, StudyMode.Standard);
+            var wordCount = SelectedWordCount;
+            var p = await _study.GetWordPlanPreviewAsync(user.Id, wordCount, StudyMode.Standard);
+            if (version != _previewVersion) return; // 快速点击时丢弃旧预览结果
             PreviewReview = p.ReviewCount.ToString();
             PreviewNew = p.NewCount.ToString();
             PreviewTotal = (p.ReviewCount + p.NewCount).ToString();
             PreviewTime = $"{p.EstimatedMinutes} 分钟";
-            PreviewModeLabel = $"词卡学习 · 目标 {SelectedWordCount} 词";
+            PreviewModeLabel = $"词卡学习 · 目标 {wordCount} 词";
         }
         else
         {
-            var p = await _study.GetPlanPreviewAsync(user.Id, SelectedMinutes, SelectedPracticeMode);
+            var minutes = SelectedMinutes;
+            var mode = SelectedPracticeMode;
+            var p = await _study.GetPlanPreviewAsync(user.Id, minutes, mode);
+            if (version != _previewVersion) return;
             PreviewReview = p.ReviewCount.ToString();
             PreviewNew = p.NewCount.ToString();
             PreviewTotal = (p.ReviewCount + p.NewCount).ToString();
             PreviewTime = $"{p.EstimatedMinutes} 分钟";
-            PreviewModeLabel = DescribeMode(SelectedPracticeMode, SelectedMinutes);
+            PreviewModeLabel = DescribeMode(mode, minutes);
         }
     }
 
@@ -202,8 +211,17 @@ public sealed partial class DashboardViewModel : ObservableObject, IPageViewMode
     private async Task SelectPlanChip(int value)
     {
         if (value <= 0) return;
-        if (IsWordPlan) SelectedWordCount = value;
-        else SelectedMinutes = value;
+        if (IsWordPlan)
+        {
+            SelectedWordCount = value;
+            var s = await _settings.GetAsync(_userId);
+            await _settings.SavePreferencesAsync(_userId, value, s.Level, s.Theme, s.NewWordsPerSession);
+        }
+        else
+        {
+            SelectedMinutes = value;
+            await _settings.SaveDailyMinutesAsync(_userId, value);
+        }
         BuildPlanChips();
         await RefreshPreviewAsync();
     }

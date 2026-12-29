@@ -211,15 +211,20 @@ public static class SelectionWordExtractor
 
         // 第三人称单数 / 名词复数
         if (w.Length > 4 && w.EndsWith("ies", StringComparison.Ordinal)) Add(w[..^3] + "y");
-        if (w.Length > 4 && w.EndsWith("ves", StringComparison.Ordinal))
-        {
-            Add(w[..^3] + "f");
-            Add(w[..^3] + "fe");
-        }
         if (w.Length > 3 && w.EndsWith("es", StringComparison.Ordinal))
         {
-            Add(w[..^2]);
+            // 先尝试只去掉 s（notes → note、cares → care、lives → live），再处理 -ves 与嘶音结尾的 -es
             Add(w[..^1]);
+            if (w.Length > 4 && w.EndsWith("ves", StringComparison.Ordinal))
+            {
+                Add(w[..^3] + "f");
+                Add(w[..^3] + "fe");
+            }
+            var stem = w[..^2];
+            if (stem.EndsWith("s", StringComparison.Ordinal) || stem.EndsWith("x", StringComparison.Ordinal) ||
+                stem.EndsWith("z", StringComparison.Ordinal) || stem.EndsWith("ch", StringComparison.Ordinal) ||
+                stem.EndsWith("sh", StringComparison.Ordinal))
+                Add(stem);
         }
         if (w.Length > 3 && w.EndsWith("s", StringComparison.Ordinal) && !w.EndsWith("ss", StringComparison.Ordinal))
             Add(w[..^1]);

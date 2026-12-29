@@ -133,7 +133,7 @@ VALUES($id, $u, $s, $w, $r, $p, $n, $e, $t)";
 
             if (inserted == 0)
             {
-                // 并发重复提交：回读首次提交结果
+                // 并发重复提交：回读首次提交结果（与日志记录保持一致）
                 ReviewLog? storedLog = null;
                 UserWordState? storedState = null;
                 await using (var q = conn.CreateCommand())
@@ -144,13 +144,15 @@ VALUES($id, $u, $s, $w, $r, $p, $n, $e, $t)";
                     await using var r = await q.ExecuteReaderAsync(ct);
                     if (await r.ReadAsync(ct)) storedLog = ReadLog(r);
                 }
+                var storedUserId = storedLog?.UserId ?? log.UserId;
+                var storedWordId = storedLog?.WordId ?? log.WordId;
                 await using (var qs = conn.CreateCommand())
                 {
                     qs.Transaction = tx;
                     qs.CommandText = @"SELECT user_id, word_id, state, ease_factor, interval_days, repetitions, lapses, due_at, last_reviewed_at, first_learned_at, updated_at
 FROM user_word_state WHERE user_id = $u AND word_id = $w";
-                    qs.Parameters.AddWithValue("$u", log.UserId);
-                    qs.Parameters.AddWithValue("$w", log.WordId);
+                    qs.Parameters.AddWithValue("$u", storedUserId);
+                    qs.Parameters.AddWithValue("$w", storedWordId);
                     await using var r = await qs.ExecuteReaderAsync(ct);
                     if (await r.ReadAsync(ct)) storedState = ReadState(r);
                 }
@@ -285,6 +287,78 @@ VALUES($id, $u, NULL, $w, $r, $p, $n, $e, $t)";
             return await cmd.ExecuteNonQueryAsync(ct) > 0;
         }, ct);
 
+    public Task<ImportBatchResult> ImportBatchAsync(IReadOnlyList<UserWordState> states, IReadOnlyList<ReviewLog> logs, CancellationToken ct = default)
+        => _db.WriteAsync(async (conn, tx) =>
+        {
+            int statesImported = 0, statesSkipped = 0, logsImported = 0, logsSkipped = 0;
+            string? firstError = null;
+
+            if (states.Count > 0)
+            {
+                await using var stateCmd = conn.CreateCommand();
+                stateCmd.Transaction = tx;
+                stateCmd.CommandText = @"INSERT OR REPLACE INTO user_word_state(user_id, word_id, state, ease_factor, interval_days, repetitions, lapses, due_at, last_reviewed_at, first_learned_at, updated_at)
+VALUES($u, $w, $s, $e, $i, $r, $l, $d, $lr, $fl, $up)";
+                foreach (var (name, type) in new[]
+                         {
+                             ("$u", SqliteType.Text), ("$w", SqliteType.Text), ("$s", SqliteType.Integer), ("$e", SqliteType.Real),
+                             ("$i", SqliteType.Integer), ("$r", SqliteType.Integer), ("$l", SqliteType.Integer),
+                             ("$d", SqliteType.Text), ("$lr", SqliteType.Text), ("$fl", SqliteType.Text), ("$up", SqliteType.Text),
+                         })
+                    stateCmd.Parameters.Add(name, type);
+                foreach (var state in states)
+                {
+                    stateCmd.Parameters["$u"].Value = state.UserId;
+                    stateCmd.Parameters["$w"].Value = state.WordId;
+                    stateCmd.Parameters["$s"].Value = (int)state.State;
+                    stateCmd.Parameters["$e"].Value = state.EaseFactor;
+                    stateCmd.Parameters["$i"].Value = state.IntervalDays;
+                    stateCmd.Parameters["$r"].Value = state.Repetitions;
+                    stateCmd.Parameters["$l"].Value = state.Lapses;
+                    stateCmd.Parameters["$d"].Value = (object?)DbConvert.Iso(state.DueAt) ?? DBNull.Value;
+                    stateCmd.Parameters["$lr"].Value = (object?)DbConvert.Iso(state.LastReviewedAt) ?? DBNull.Value;
+                    stateCmd.Parameters["$fl"].Value = (object?)DbConvert.Iso(state.FirstLearnedAt) ?? DBNull.Value;
+                    stateCmd.Parameters["$up"].Value = DbConvert.Iso(state.UpdatedAt);
+                    try { await stateCmd.ExecuteNonQueryAsync(ct); statesImported++; }
+                    catch (Exception ex) { statesSkipped++; firstError ??= $"状态 {state.WordId}: {ex.Message}"; }
+                }
+            }
+
+            if (logs.Count > 0)
+            {
+                await using var logCmd = conn.CreateCommand();
+                logCmd.Transaction = tx;
+                logCmd.CommandText = @"INSERT OR IGNORE INTO review_logs(id, user_id, session_id, word_id, rating, prev_state, next_state, elapsed_ms, created_at)
+VALUES($id, $u, NULL, $w, $r, $p, $n, $e, $t)";
+                foreach (var (name, type) in new[]
+                         {
+                             ("$id", SqliteType.Text), ("$u", SqliteType.Text), ("$w", SqliteType.Text),
+                             ("$r", SqliteType.Integer), ("$p", SqliteType.Integer), ("$n", SqliteType.Integer),
+                             ("$e", SqliteType.Integer), ("$t", SqliteType.Text),
+                         })
+                    logCmd.Parameters.Add(name, type);
+                foreach (var log in logs)
+                {
+                    logCmd.Parameters["$id"].Value = log.Id;
+                    logCmd.Parameters["$u"].Value = log.UserId;
+                    logCmd.Parameters["$w"].Value = log.WordId;
+                    logCmd.Parameters["$r"].Value = (int)log.Rating;
+                    logCmd.Parameters["$p"].Value = (int)log.PrevState;
+                    logCmd.Parameters["$n"].Value = (int)log.NextState;
+                    logCmd.Parameters["$e"].Value = log.ElapsedMs;
+                    logCmd.Parameters["$t"].Value = DbConvert.Iso(log.CreatedAt);
+                    try
+                    {
+                        if (await logCmd.ExecuteNonQueryAsync(ct) > 0) logsImported++;
+                        else logsSkipped++; // 同一幂等键已存在
+                    }
+                    catch (Exception ex) { logsSkipped++; firstError ??= $"日志 {log.Id}: {ex.Message}"; }
+                }
+            }
+
+            return new ImportBatchResult(statesImported, statesSkipped, logsImported, logsSkipped, firstError);
+        }, ct);
+
     public Task CreateSessionAsync(StudySession session, CancellationToken ct = default)
         => _db.WriteAsync(async (conn, tx) =>
         {
@@ -314,14 +388,23 @@ FROM study_sessions WHERE id = $id";
             return ReadSession(r);
         }, ct);
 
-    public Task FinishSessionAsync(string id, DateTimeOffset endedAt, CancellationToken ct = default)
+    public Task FinishSessionAsync(string id, string userId, DateTimeOffset endedAt, CancellationToken ct = default)
+        => SetSessionStatusAsync(id, userId, SessionStatus.Completed, endedAt, ct);
+
+    public Task AbandonSessionAsync(string id, string userId, DateTimeOffset endedAt, CancellationToken ct = default)
+        => SetSessionStatusAsync(id, userId, SessionStatus.Abandoned, endedAt, ct);
+
+    private Task SetSessionStatusAsync(string id, string userId, SessionStatus status, DateTimeOffset endedAt, CancellationToken ct)
         => _db.WriteAsync(async (conn, tx) =>
         {
             await using var cmd = conn.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = "UPDATE study_sessions SET status = 1, ended_at = $t WHERE id = $id";
+            // 只更新属于该用户的会话；重复结束时不覆盖首次 ended_at
+            cmd.CommandText = "UPDATE study_sessions SET status = $s, ended_at = COALESCE(ended_at, $t) WHERE id = $id AND user_id = $u";
+            cmd.Parameters.AddWithValue("$s", (int)status);
             cmd.Parameters.AddWithValue("$t", DbConvert.Iso(endedAt));
             cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$u", userId);
             await cmd.ExecuteNonQueryAsync(ct);
         }, ct);
 
@@ -333,6 +416,21 @@ FROM study_sessions WHERE id = $id";
             cmd.Parameters.AddWithValue("$u", userId);
             cmd.Parameters.AddWithValue("$from", DbConvert.Iso(from));
             return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        }, ct);
+
+    public Task<IReadOnlyList<ReviewLog>> GetLogsBetweenAsync(string userId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+        => _db.ReadAsync(async conn =>
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"SELECT id, user_id, session_id, word_id, rating, prev_state, next_state, elapsed_ms, created_at
+FROM review_logs WHERE user_id = $u AND created_at >= $from AND created_at < $to ORDER BY created_at";
+            cmd.Parameters.AddWithValue("$u", userId);
+            cmd.Parameters.AddWithValue("$from", DbConvert.Iso(from));
+            cmd.Parameters.AddWithValue("$to", DbConvert.Iso(to));
+            var list = new List<ReviewLog>();
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) list.Add(ReadLog(r));
+            return (IReadOnlyList<ReviewLog>)list;
         }, ct);
 
     public Task<int> CountReviewsTotalAsync(string userId, CancellationToken ct = default)

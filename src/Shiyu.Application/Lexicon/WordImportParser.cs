@@ -35,10 +35,14 @@ public static class WordImportParser
     {
         var lines = content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         var startIndex = 0;
-        // 表头探测
+        // 表头探测：只看第一列是否等于常见表头名，避免首行单词含 word 子串（如 password）被误当表头丢弃
         var firstLine = lines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
-        if (firstLine is not null && (firstLine.Contains("单词") || firstLine.Contains("word", StringComparison.OrdinalIgnoreCase) || firstLine.Contains("spelling", StringComparison.OrdinalIgnoreCase)))
-            startIndex = Array.IndexOf(lines, firstLine) + 1;
+        if (firstLine is not null)
+        {
+            var firstCol = Get(SplitCsvLine(firstLine.Trim()), 0).Trim().TrimStart('\uFEFF').ToLowerInvariant();
+            if (firstCol is "word" or "spelling" or "english" or "单词" or "词汇" or "英文")
+                startIndex = Array.IndexOf(lines, firstLine) + 1;
+        }
 
         for (var i = startIndex; i < lines.Length; i++)
         {

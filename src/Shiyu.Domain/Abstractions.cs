@@ -42,6 +42,7 @@ public interface IWordbookRepository
     Task<Wordbook?> GetByIdAsync(string id, CancellationToken ct = default);
     Task<Wordbook?> GetBySlugAsync(string slug, CancellationToken ct = default);
     Task<int> CountWordsAsync(string bookId, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<string, int>> CountWordsPerBookAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Word>> GetWordsAsync(string bookId, CancellationToken ct = default);
     Task<IReadOnlyList<string>> GetEnrolledBookIdsAsync(string userId, CancellationToken ct = default);
     Task EnrollAsync(string userId, string bookId, DateTimeOffset now, CancellationToken ct = default);
@@ -85,12 +86,15 @@ public interface IStudyRepository
      Task<IReadOnlyList<UserWordState>> GetAllStatesAsync(string userId, CancellationToken ct = default);
      Task<IReadOnlyList<ReviewLog>> GetAllLogsAsync(string userId, CancellationToken ct = default);
      Task ResetProgressAsync(string userId, CancellationToken ct = default);
-     Task ImportStateAsync(UserWordState state, CancellationToken ct = default);
-     Task<bool> ImportLogAsync(ReviewLog log, CancellationToken ct = default);
+    Task ImportStateAsync(UserWordState state, CancellationToken ct = default);
+    Task<bool> ImportLogAsync(ReviewLog log, CancellationToken ct = default);
+    Task<ImportBatchResult> ImportBatchAsync(IReadOnlyList<UserWordState> states, IReadOnlyList<ReviewLog> logs, CancellationToken ct = default);
     Task CreateSessionAsync(StudySession session, CancellationToken ct = default);
     Task<StudySession?> GetSessionAsync(string id, CancellationToken ct = default);
-    Task FinishSessionAsync(string id, DateTimeOffset endedAt, CancellationToken ct = default);
+    Task FinishSessionAsync(string id, string userId, DateTimeOffset endedAt, CancellationToken ct = default);
+    Task AbandonSessionAsync(string id, string userId, DateTimeOffset endedAt, CancellationToken ct = default);
     Task<int> CountReviewsSinceAsync(string userId, DateTimeOffset from, CancellationToken ct = default);
+    Task<IReadOnlyList<ReviewLog>> GetLogsBetweenAsync(string userId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
     Task<int> CountReviewsTotalAsync(string userId, CancellationToken ct = default);
     Task<int> CountCorrectTotalAsync(string userId, CancellationToken ct = default);
     Task<long> SumElapsedMsAsync(string userId, CancellationToken ct = default);
@@ -101,6 +105,8 @@ public interface IStudyRepository
 }
 
 public sealed record ReviewCommitResult(bool Inserted, ReviewLog StoredLog, UserWordState? StoredState);
+
+public sealed record ImportBatchResult(int StatesImported, int StatesSkipped, int LogsImported, int LogsSkipped, string? FirstError);
 
 public interface IAchievementRepository
 {
@@ -113,6 +119,7 @@ public interface IAiCacheRepository
 {
     Task<AiCacheEntry?> GetAsync(string key, DateTimeOffset now, CancellationToken ct = default);
     Task SetAsync(AiCacheEntry entry, CancellationToken ct = default);
+    Task DeleteByPrefixAsync(string prefix, CancellationToken ct = default);
 }
 
 public interface IChatRepository
@@ -121,14 +128,6 @@ public interface IChatRepository
     Task<IReadOnlyList<ChatMessage>> GetRecentAsync(string userId, string scene, int limit, CancellationToken ct = default);
     Task<IReadOnlyList<ChatMessage>> GetByUserAsync(string userId, int limit, CancellationToken ct = default);
     Task DeleteByUserAsync(string userId, CancellationToken ct = default);
-}
-
-public interface ICacheStore
-{
-    bool TryGet<T>(string key, out T? value);
-    void Set<T>(string key, T value, TimeSpan ttl);
-    void Remove(string key);
-    void Clear();
 }
 
 public interface IEventBus
@@ -165,6 +164,7 @@ public interface ILlmProvider
 public interface ISpeechService
 {
     bool IsAvailable { get; }
+    /// <summary>发起朗读：再次调用会打断上一次朗读；Task 在语音入队后完成，不等待播放结束（调用方均为 fire-and-forget）。</summary>
     Task SpeakAsync(string text, bool americanAccent, CancellationToken ct = default);
     void Stop();
 }

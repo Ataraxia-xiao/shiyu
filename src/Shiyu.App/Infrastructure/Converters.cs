@@ -89,16 +89,16 @@ public sealed class HeatLevelToBrushConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         var level = value is int i ? i : 0;
-        var dark = Infrastructure.ThemeManager.IsDark;
-        var hex = level switch
+        var key = level switch
         {
-            0 => dark ? "#232C28" : "#EEEADF",
-            1 => dark ? "#1E4438" : "#CBE7DD",
-            2 => dark ? "#2C6B57" : "#93CDBB",
-            3 => dark ? "#3F9A7E" : "#4FA98F",
-            _ => dark ? "#6BD3B4" : "#1F6F5C",
+            0 => "Heat0Brush",
+            1 => "Heat1Brush",
+            2 => "Heat2Brush",
+            3 => "Heat3Brush",
+            _ => "Heat4Brush",
         };
-        return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        return System.Windows.Application.Current?.TryFindResource(key) as Brush
+               ?? new SolidColorBrush(Color.FromRgb(0xEE, 0xEA, 0xDF));
     }
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }

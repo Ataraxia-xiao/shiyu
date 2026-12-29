@@ -49,10 +49,11 @@ public sealed class SapiSpeechRecognitionService : ISpeechRecognitionService
         if (!IsEnglishAvailable || _englishRecognizer is null)
             return Task.FromResult(new SpeechRecognitionResult(false, false, "", 0, StatusDescription));
 
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             ct.ThrowIfCancellationRequested();
             SpeechRecognitionEngine? engine = null;
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
                 engine = new SpeechRecognitionEngine(_englishRecognizer);
@@ -75,7 +76,34 @@ public sealed class SapiSpeechRecognitionService : ISpeechRecognitionService
                 engine.SetInputToDefaultAudioDevice();
 
                 var wait = timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(12) : timeout;
-                var result = engine.Recognize(wait);
+                timeoutCts.CancelAfter(wait);
+                var completion = new TaskCompletionSource<RecognizeCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+                engine.RecognizeCompleted += (_, e) => completion.TrySetResult(e);
+                using var registration = timeoutCts.Token.Register(() =>
+                {
+                    try { engine.RecognizeAsyncCancel(); } catch { }
+                    completion.TrySetCanceled(timeoutCts.Token);
+                });
+
+                engine.RecognizeAsync(RecognizeMode.Single);
+                RecognizeCompletedEventArgs completed;
+                try
+                {
+                    completed = await completion.Task.ConfigureAwait(false);
+                }
+                catch (TaskCanceledException)
+                {
+                    // 区分调用方取消与超时未说话
+                    if (ct.IsCancellationRequested)
+                        return new SpeechRecognitionResult(true, false, "", 0, "已取消录音。");
+                    return new SpeechRecognitionResult(true, false, "", 0, "没有听到清晰的英文朗读，请靠近麦克风再试一次。");
+                }
+
+                if (ct.IsCancellationRequested)
+                    return new SpeechRecognitionResult(true, false, "", 0, "已取消录音。");
+                if (completed.Error is not null) throw completed.Error;
+
+                var result = completed.Result;
                 if (result is null)
                     return new SpeechRecognitionResult(true, false, "", 0, "没有听到清晰的英文朗读，请靠近麦克风再试一次。");
 

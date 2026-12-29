@@ -31,6 +31,8 @@ public partial class StudyView : UserControl
     {
         if (_window is not null) _window.PreviewKeyDown -= OnWindowKeyDown;
         _window = null;
+        // 切换导航离开学习页时停止计时器并结算未完成的会话
+        if (DataContext is StudyViewModel vm) _ = vm.OnLeaveAsync();
     }
 
     private void OnTogglePhoneticClick(object sender, RoutedEventArgs e)

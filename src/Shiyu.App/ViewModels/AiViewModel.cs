@@ -13,6 +13,8 @@ namespace Shiyu.App.ViewModels;
 public sealed partial class ChatBubble : ObservableObject
 {
     public bool IsUser { get; init; }
+    /// <summary>界面内置的开场白，不参与发送给模型的历史消息。</summary>
+    public bool IsIntro { get; init; }
     public string Avatar => IsUser ? "我" : "AI";
     [ObservableProperty] private string text = "";
 }
@@ -169,6 +171,10 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             HasWordCard = true;
             await _achievements.EvaluateAsync(_userId);
         }
+        catch (Exception ex)
+        {
+            WcNotice = "生成单词卡失败：" + ex.Message;
+        }
         finally
         {
             IsWordCardLoading = false;
@@ -206,6 +212,7 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             ChatMessages.Add(new ChatBubble
             {
                 IsUser = false,
+                IsIntro = true,
                 Text = scene switch
                 {
                     "雅思口语 Part 1" => "Let's talk about your daily routine. What do you usually do after work?\n中文提示：回答习惯用一般现在时，加上频率副词 usually / often，并补充一句原因。",
@@ -237,7 +244,8 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
         ChatNotice = "";
         var scene = SelectedScene;
         var now = _clock.UtcNow;
-        var history = ChatMessages.Select(m => new LlmMessage(m.IsUser ? "user" : "assistant", m.Text)).ToList();
+        var history = ChatMessages.Where(m => !m.IsIntro)
+            .Select(m => new LlmMessage(m.IsUser ? "user" : "assistant", m.Text)).ToList();
 
         ChatMessages.Add(new ChatBubble { IsUser = true, Text = message });
         var aiBubble = new ChatBubble { IsUser = false, Text = "思考中…" };
@@ -252,7 +260,6 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
 
             var sb = new System.Text.StringBuilder();
             aiBubble.Text = "";
-            var streamFailed = false;
             try
             {
                 await foreach (var chunk in handle.Chunks)
@@ -263,23 +270,16 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             }
             catch (Exception ex)
             {
-                streamFailed = true;
+                // 流尚未产出内容时直接降级；已产出部分内容时保留并标注中断
                 if (sb.Length == 0)
                 {
-                    ChatNotice = "AI 暂不可用，已使用本地降级回复。";
+                    ChatNotice = $"AI 暂不可用（{ex.Message}），已使用本地降级回复。";
                     sb.Append(AiService.FallbackChatReply(scene, message));
                 }
                 else
                 {
                     sb.Append($"\n[流式回复中断：{ex.Message}]");
                 }
-                aiBubble.Text = sb.ToString();
-            }
-
-            if (handle.IsFromLlm && (sb.Length == 0 || sb.ToString().StartsWith("[错误]", StringComparison.Ordinal)))
-            {
-                ChatNotice = "AI 暂不可用，已使用本地降级回复。";
-                sb.Clear().Append(AiService.FallbackChatReply(scene, message));
                 aiBubble.Text = sb.ToString();
             }
 
@@ -293,7 +293,7 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
         }
         catch (Exception ex)
         {
-            ChatNotice = "AI 暂不可用，已使用本地降级回复。";
+            ChatNotice = $"AI 暂不可用（{ex.Message}），已使用本地降级回复。";
             var fallback = AiService.FallbackChatReply(scene, message);
             aiBubble.Text = fallback;
             try
@@ -304,7 +304,7 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
         }
         finally
         {
-            if (handle?.IsFromLlm == true) _ai.ReleaseConcurrency();
+            handle?.Dispose();
             IsChatBusy = false;
         }
     }
@@ -332,6 +332,10 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             else if (feedback.Score < 2.5) _sound.PlayWrong();
             await _achievements.EvaluateAsync(_userId);
         }
+        catch (Exception ex)
+        {
+            FeedbackNotice = "批改失败：" + ex.Message;
+        }
         finally
         {
             IsWritingBusy = false;
@@ -356,6 +360,10 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             ReadingQuestions.Clear();
             foreach (var q in material.Questions) ReadingQuestions.Add(BuildQuestionVm(q.Question, q.Options, q.AnswerIndex, q.Explanation));
         }
+        catch (Exception ex)
+        {
+            ReadingNotice = "生成阅读短文失败：" + ex.Message;
+        }
         finally
         {
             IsReadingBusy = false;
@@ -378,6 +386,10 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
             QuizQuestions.Clear();
             foreach (var q in set.Questions) QuizQuestions.Add(BuildQuestionVm(q.Question, q.Options, q.AnswerIndex, q.Explanation));
         }
+        catch (Exception ex)
+        {
+            QuizNotice = "生成测验失败：" + ex.Message;
+        }
         finally
         {
             IsQuizBusy = false;
@@ -390,7 +402,7 @@ public sealed partial class AiViewModel : ObservableObject, IPageViewModel
         var words = new List<string>();
         var again = await _study.GetRecentAgainWordsAsync(_userId, count);
         foreach (var w in again) words.Add(w.Spelling);
-        if (words.Count < 2)
+        if (words.Count < count)
         {
             var states = await _study.GetAllStatesAsync(_userId);
             foreach (var s in states.OrderByDescending(x => x.UpdatedAt).Take(count * 2))

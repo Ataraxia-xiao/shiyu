@@ -41,10 +41,11 @@ public sealed class StatsService
         var books = await _books.ListVisibleAsync(userId, ct);
         var enrolledIds = (await _books.GetEnrolledBookIdsAsync(userId, ct)).ToHashSet();
         var learned = await _books.CountLearnedPerBookAsync(userId, ct);
+        var totals = await _books.CountWordsPerBookAsync(ct);
         var enrolled = new List<WordbookSummary>();
         foreach (var b in books.Where(x => enrolledIds.Contains(x.Id)))
         {
-            var total = await _books.CountWordsAsync(b.Id, ct);
+            totals.TryGetValue(b.Id, out var total);
             learned.TryGetValue(b.Id, out var l);
             enrolled.Add(new WordbookSummary(b.Id, b.Slug, b.Title, b.Description, b.Level, b.Tags, b.IsBuiltin, true, total, l));
         }
@@ -73,7 +74,8 @@ public sealed class StatsService
         var newCount = await _study.CountNewAvailableAsync(userId, ct);
         var dist = new MasteryDistribution(newCount, learning + relearning, review, mastered);
 
-        var rawDaily = await _study.GetDailyReviewCountsAsync(userId, now.AddDays(-(18 * 7 + 8)), ct);
+        var rawDaily = await _study.GetDailyReviewCountsAsync(userId, now.AddDays(-400), ct);
+        var longestStreak = StreakCalculator.Longest(rawDaily);
         var dailyMap = rawDaily.GroupBy(x => LocalDay.LocalDate(x.Day)).ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
 
         var daily14 = new List<DayCount>();
@@ -104,7 +106,10 @@ public sealed class StatsService
         var forecast = await BuildForecastAsync(userId, now, ct);
         var weekly = await BuildWeeklyReportAsync(userId, now, ct);
 
-        return new StatsOverviewDto(totalMinutes, totalReviews, accuracy, mastered, dist, daily14, heatmap, forecast, weekly);
+        return new StatsOverviewDto(totalMinutes, totalReviews, accuracy, mastered, dist, daily14, heatmap, forecast, weekly)
+        {
+            LongestStreakDays = longestStreak,
+        };
     }
 
     private async Task<IReadOnlyList<DayCount>> BuildForecastAsync(string userId, DateTimeOffset now, CancellationToken ct)
@@ -133,15 +138,18 @@ public sealed class StatsService
         var today = LocalDay.LocalDate(now);
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         var lastMonday = monday.AddDays(-7);
-        var lastWeekEnd = monday.AddDays(-1);
 
-        var allLogs = await _study.GetAllLogsAsync(userId, ct);
-        var thisWeekLogs = allLogs.Where(l => InRange(LocalDay.LocalDate(l.CreatedAt), monday, today)).ToList();
-        var lastWeekLogs = allLogs.Where(l => InRange(LocalDay.LocalDate(l.CreatedAt), lastMonday, lastWeekEnd)).ToList();
+        // 只查询本周与上周两个区间，避免把全部历史日志读进内存
+        var thisWeekFrom = LocalDay.StartUtcOf(monday);
+        var thisWeekTo = LocalDay.StartUtcOf(today.AddDays(1));
+        var lastWeekFrom = LocalDay.StartUtcOf(lastMonday);
+        var lastWeekTo = LocalDay.StartUtcOf(monday);
+        var thisWeekLogs = await _study.GetLogsBetweenAsync(userId, thisWeekFrom, thisWeekTo, ct);
+        var lastWeekLogs = await _study.GetLogsBetweenAsync(userId, lastWeekFrom, lastWeekTo, ct);
 
-        static bool InRange(DateOnly date, DateOnly from, DateOnly to) => date >= from && date <= to;
+        // 正确率口径与总览/会话总结一致：Again 记为未掌握，Hard/Good/Easy 均记为正确
         static double AccuracyOf(IReadOnlyList<ReviewLog> logs)
-            => logs.Count == 0 ? 0 : Math.Round(logs.Count(l => l.Rating >= ReviewRating.Good) * 100.0 / logs.Count, 1);
+            => logs.Count == 0 ? 0 : Math.Round(logs.Count(l => l.Rating >= ReviewRating.Hard) * 100.0 / logs.Count, 1);
 
         var daysStudied = thisWeekLogs.Select(l => LocalDay.LocalDate(l.CreatedAt)).Distinct().Count();
         var masteredNew = thisWeekLogs.Count(l =>

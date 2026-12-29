@@ -3,10 +3,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using Shiyu.App.Infrastructure;
+using Shiyu.Application.Common;
 using Shiyu.Application.Profile;
 using Shiyu.Application.Stats;
 using Shiyu.Domain;
 using Shiyu.Domain.Abstractions;
+using Shiyu.Infrastructure.Data;
 
 namespace Shiyu.App.ViewModels;
 
@@ -18,6 +20,10 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SettingsService _settings;
     private readonly StatsService _stats;
     private readonly ISoundFeedbackService _sound;
+    private readonly DatabaseInitializer _initializer;
+    private readonly IAppLogger _log;
+    private int _navVersion;
+    private string _basePageSub = "";
 
     [ObservableProperty] private object? currentView;
     [ObservableProperty] private string pageTitle = "首页";
@@ -42,7 +48,8 @@ public sealed partial class MainViewModel : ObservableObject
     public WordLookupViewModel Lookup { get; }
 
     public MainViewModel(IServiceProvider sp, AppNavigation nav, ProfileService profiles, SettingsService settings, StatsService stats,
-        OnboardingViewModel onboarding, WordLookupViewModel lookup, ISoundFeedbackService sound)
+        OnboardingViewModel onboarding, WordLookupViewModel lookup, ISoundFeedbackService sound,
+        DatabaseInitializer initializer, IEventBus bus, IAppLogger log)
     {
         _sp = sp;
         _nav = nav;
@@ -50,15 +57,48 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = settings;
         _stats = stats;
         _sound = sound;
+        _initializer = initializer;
+        _log = log;
         Onboarding = onboarding;
         Lookup = lookup;
-        _nav.Navigated += (page, arg) => _ = NavigateAsync(page, arg);
-        _nav.ProfileChanged += () => _ = RefreshAllAsync();
-        Onboarding.Completed += () => _ = FinishOnboardingAsync();
+        _nav.Navigated += (page, arg) => _ = SafeNavigateAsync(page, arg);
+        _nav.ProfileChanged += () => _ = SafeRefreshAllAsync();
+        Onboarding.Completed += () => _ = SafeFinishOnboardingAsync();
+        bus.Subscribe<ReviewSessionFinishedEvent>(evt => { _ = SafeRefreshTopBarAsync(); });
+    }
+
+    private async Task SafeNavigateAsync(string page, object? arg)
+    {
+        try { await NavigateAsync(page, arg); }
+        catch (Exception ex) { _log.Error("页面导航失败：" + page, ex); }
+    }
+
+    private async Task SafeRefreshAllAsync()
+    {
+        try { await RefreshAllAsync(); }
+        catch (Exception ex) { _log.Error("刷新档案状态失败", ex); }
+    }
+
+    private async Task SafeFinishOnboardingAsync()
+    {
+        try { await FinishOnboardingAsync(); }
+        catch (Exception ex) { _log.Error("完成引导失败", ex); }
+    }
+
+    private async Task SafeRefreshTopBarAsync()
+    {
+        try { await RefreshTopBarAsync(); }
+        catch (Exception ex) { _log.Error("刷新顶栏失败", ex); }
     }
 
     public async Task InitializeAsync()
     {
+        // 数据库建库/迁移/首次写入内置词库放到窗口显示之后、后台线程执行（Microsoft.Data.Sqlite 的 async 实际同步，需 Task.Run 避免卡 UI）
+        await Task.Run(async () =>
+        {
+            await _initializer.InitializeAsync();
+            await _profiles.EnsureLocalProfileAsync();
+        });
         var user = await _profiles.GetCurrentUserAsync();
         AvatarChar = string.IsNullOrEmpty(user.DisplayName) ? "本" : user.DisplayName[..1];
         var snapshot = await _settings.GetSnapshotAsync(user.Id);
@@ -83,6 +123,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task NavigateAsync(string page, object? arg)
     {
+        var version = Interlocked.Increment(ref _navVersion);
         object vm;
         switch (page)
         {
@@ -126,9 +167,11 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var item in NavItems) item.IsActive = item.Key == page;
         if (page == "study") { foreach (var item in NavItems) item.IsActive = false; }
 
+        _basePageSub = PageSub;
         CurrentView = vm;
         if (vm is IPageViewModel pageVm)
             await pageVm.InitializeAsync(arg);
+        if (version != _navVersion) return; // 已被更新的导航接管，避免旧请求覆盖状态
         await RefreshTopBarAsync();
     }
 
@@ -142,7 +185,8 @@ public sealed partial class MainViewModel : ObservableObject
             TodayText = $"今日 {d.TodayReviewed} / {d.DailyTarget} 词";
             var now = DateTimeOffset.Now;
             var greeting = now.Hour < 12 ? "上午" : now.Hour < 18 ? "下午" : "晚上";
-            PageSub = $"{now:yyyy 年 M 月 d 日} · {greeting}好";
+            var dateGreeting = $"{now:yyyy 年 M 月 d 日} · {greeting}好";
+            PageSub = string.IsNullOrEmpty(_basePageSub) ? dateGreeting : $"{_basePageSub} · {dateGreeting}";
         }
         catch { /* 顶栏统计失败不影响主流程 */ }
     }
@@ -171,6 +215,13 @@ public sealed partial class MainViewModel : ObservableObject
             _sound.Enabled = snapshot.Settings.SoundEnabled;
         }
         catch { /* 设置读取失败不影响主流程 */ }
+        if (!await _profiles.HasOnboardedAsync(user.Id))
+        {
+            // 设置页新建/登录的新档案没有引导标记，回到主流程时弹出三步引导
+            IsOnboardingVisible = true;
+            await Onboarding.InitializeAsync(null);
+            return;
+        }
         await RefreshTopBarAsync();
     }
 }

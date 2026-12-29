@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Shiyu.Application;
 using Shiyu.Application.Common;
+using Shiyu.Application.Stats;
 using Shiyu.Domain;
 using Shiyu.Domain.Abstractions;
+using Shiyu.Domain.Srs;
 
 namespace Shiyu.Application.Data;
 
@@ -19,15 +21,17 @@ public sealed class DataTransferService
     private readonly IAchievementRepository _achievements;
     private readonly IClock _clock;
     private readonly IAppMetaRepository? _meta;
+    private readonly IAiCacheRepository? _aiCache;
 
     public DataTransferService(IStudyRepository study, IChatRepository chats, IAchievementRepository achievements, IClock clock,
-        IAppMetaRepository? meta = null)
+        IAppMetaRepository? meta = null, IAiCacheRepository? aiCache = null)
     {
         _study = study;
         _chats = chats;
         _achievements = achievements;
         _clock = clock;
         _meta = meta;
+        _aiCache = aiCache;
     }
 
     public async Task<ExportSummary> ExportAsync(string userId, string filePath, CancellationToken ct = default)
@@ -46,7 +50,6 @@ public sealed class DataTransferService
                 Id = l.Id, WordId = l.WordId, SessionId = l.SessionId, Rating = (int)l.Rating,
                 PrevState = (int)l.PrevState, NextState = (int)l.NextState, ElapsedMs = l.ElapsedMs, CreatedAt = l.CreatedAt,
             }).ToList(),
-            Sessions = new List<ExportSession>(),
             ChatMessages = chats.Select(m => new ExportChat
             {
                 Id = m.Id, SessionId = m.Scene, Role = m.Role, Content = m.Content, CreatedAt = m.CreatedAt,
@@ -80,30 +83,52 @@ public sealed class DataTransferService
         payload.ChatMessages ??= new();
         if (payload.States.Count > MaxImportStates || payload.Logs.Count > MaxImportLogs) return OperationResult<string>.Fail("导入数据量过大");
 
-        int importedStates = 0, importedLogs = 0;
+        var validStates = new List<UserWordState>();
+        int invalidStates = 0, invalidLogs = 0;
         foreach (var s in payload.States)
         {
-            var state = new UserWordState
+            if (string.IsNullOrWhiteSpace(s.WordId) || s.State is < (int)WordState.New or > (int)WordState.Mastered)
             {
-                UserId = userId, WordId = s.WordId, State = (WordState)s.State, EaseFactor = s.EaseFactor,
-                IntervalDays = s.IntervalDays, Repetitions = s.Repetitions, Lapses = s.Lapses,
+                invalidStates++;
+                continue;
+            }
+            var ease = double.IsFinite(s.EaseFactor) && s.EaseFactor > 0
+                ? Math.Clamp(s.EaseFactor, SrsEngine.MinEaseFactor, SrsEngine.MaxEaseFactor)
+                : SrsEngine.DefaultEaseFactor;
+            validStates.Add(new UserWordState
+            {
+                UserId = userId, WordId = s.WordId.Trim(), State = (WordState)s.State, EaseFactor = ease,
+                IntervalDays = Math.Clamp(s.IntervalDays, 0, SrsEngine.MaxIntervalDays),
+                Repetitions = Math.Max(0, s.Repetitions), Lapses = Math.Max(0, s.Lapses),
                 DueAt = s.DueAt, LastReviewedAt = s.LastReviewedAt, FirstLearnedAt = s.FirstLearnedAt,
                 UpdatedAt = _clock.UtcNow,
-            };
-            try { await _study.ImportStateAsync(state, ct); importedStates++; }
-            catch { /* 单词不存在于本地词库则跳过 */ }
+            });
         }
+        var validLogs = new List<ReviewLog>();
         foreach (var l in payload.Logs)
         {
-            var log = new ReviewLog
+            if (string.IsNullOrWhiteSpace(l.Id) || string.IsNullOrWhiteSpace(l.WordId) ||
+                l.Rating is < (int)ReviewRating.Again or > (int)ReviewRating.Easy ||
+                l.PrevState is < (int)WordState.New or > (int)WordState.Mastered ||
+                l.NextState is < (int)WordState.New or > (int)WordState.Mastered)
             {
-                Id = l.Id, UserId = userId, WordId = l.WordId, SessionId = null, Rating = (ReviewRating)l.Rating,
+                invalidLogs++;
+                continue;
+            }
+            validLogs.Add(new ReviewLog
+            {
+                Id = l.Id, UserId = userId, WordId = l.WordId.Trim(), SessionId = null, Rating = (ReviewRating)l.Rating,
                 PrevState = (WordState)l.PrevState, NextState = (WordState)l.NextState, ElapsedMs = Math.Max(0, l.ElapsedMs), CreatedAt = l.CreatedAt,
-            };
-            try { if (await _study.ImportLogAsync(log, ct)) importedLogs++; }
-            catch { /* 关联单词不存在则跳过 */ }
+            });
         }
-        return OperationResult<string>.Ok($"导入完成：学习状态 {importedStates} 条，复习日志 {importedLogs} 条（对话与设置不导入）");
+
+        // 单事务批量导入，避免数千条记录逐条开连接/提交
+        var batch = await _study.ImportBatchAsync(validStates, validLogs, ct);
+        var skippedStates = invalidStates + batch.StatesSkipped;
+        var skippedLogs = invalidLogs + batch.LogsSkipped;
+        var message = $"导入完成：学习状态 {batch.StatesImported} 条（跳过 {skippedStates} 条），复习日志 {batch.LogsImported} 条（跳过 {skippedLogs} 条）（对话与设置不导入）";
+        if (batch.FirstError is not null) message += $"；首个错误：{batch.FirstError}";
+        return OperationResult<string>.Ok(message);
     }
 
     public async Task ResetProgressAsync(string userId, CancellationToken ct = default)
@@ -113,8 +138,8 @@ public sealed class DataTransferService
         if (_meta is not null)
         {
             // 成就的辅助计数（AI 对话标记 / 造句批改次数）也属于学习进度，一并清理
-            try { await _meta.DeleteAsync("flag:ai_chat:" + userId, ct); } catch { }
-            try { await _meta.DeleteAsync("counter:writing:" + userId, ct); } catch { }
+            try { await _meta.DeleteAsync(AchievementService.AiChatFlagPrefix + userId, ct); } catch { }
+            try { await _meta.DeleteAsync(AchievementService.WritingCounterPrefix + userId, ct); } catch { }
         }
     }
 
@@ -122,6 +147,10 @@ public sealed class DataTransferService
     {
         await ResetProgressAsync(userId, ct);
         await _chats.DeleteByUserAsync(userId, ct);
+        if (_aiCache is not null)
+        {
+            try { await _aiCache.DeleteByPrefixAsync($"u:{userId}:", ct); } catch { }
+        }
     }
 
     private static ExportState ToDto(UserWordState s) => new()
@@ -136,7 +165,6 @@ public sealed class DataTransferService
         public DateTimeOffset ExportedAt { get; set; }
         public List<ExportState> States { get; set; } = new();
         public List<ExportLog> Logs { get; set; } = new();
-        public List<ExportSession> Sessions { get; set; } = new();
         public List<ExportChat> ChatMessages { get; set; } = new();
     }
 
@@ -163,20 +191,6 @@ public sealed class DataTransferService
         public int NextState { get; set; }
         public int ElapsedMs { get; set; }
         public DateTimeOffset CreatedAt { get; set; }
-    }
-
-    private sealed class ExportSession
-    {
-        public string Id { get; set; } = "";
-        public int BudgetMinutes { get; set; }
-        public int Mode { get; set; }
-        public int Status { get; set; }
-        public int PlannedCount { get; set; }
-        public int ReviewedCount { get; set; }
-        public int NewCount { get; set; }
-        public int AgainCount { get; set; }
-        public DateTimeOffset StartedAt { get; set; }
-        public DateTimeOffset? EndedAt { get; set; }
     }
 
     private sealed class ExportChat

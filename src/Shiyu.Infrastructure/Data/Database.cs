@@ -23,7 +23,6 @@ public sealed class SqliteDb : IDisposable
         {
             DataSource = dbPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
             ForeignKeys = true,
         }.ToString();
     }
@@ -32,8 +31,9 @@ public sealed class SqliteDb : IDisposable
     {
         var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
+        // journal_mode 是数据库持久化设置，仅在 InitializeAsync 中设置一次；其余 PRAGMA 是连接级的
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;";
+        cmd.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;";
         await cmd.ExecuteNonQueryAsync(ct);
         return conn;
     }
@@ -154,6 +154,11 @@ CREATE INDEX IF NOT EXISTS idx_chat_user_time ON chat_messages(user_id, created_
     {
         await using (var conn = await _db.OpenAsync(ct))
         {
+            await using (var wal = conn.CreateCommand())
+            {
+                wal.CommandText = "PRAGMA journal_mode=WAL;";
+                await wal.ExecuteNonQueryAsync(ct);
+            }
             using var cmd = conn.CreateCommand();
             cmd.CommandText = Ddl;
             await cmd.ExecuteNonQueryAsync(ct);
@@ -221,6 +226,15 @@ CREATE INDEX IF NOT EXISTS idx_chat_user_time ON chat_messages(user_id, created_
 
     private async Task SeedBuiltinBooksAsync(CancellationToken ct)
     {
+        // 版本号一致时直接跳过：不反序列化 3MB+ 种子资源，也不逐词 upsert
+        var currentVersion = await _db.ReadAsync(async conn =>
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT value FROM meta WHERE key = 'seed_data_version'";
+            return await cmd.ExecuteScalarAsync(ct) as string;
+        }, ct);
+        if (string.Equals(currentVersion, SeedDataVersion, StringComparison.Ordinal)) return;
+
         var assembly = Assembly.GetExecutingAssembly();
         var resources = assembly.GetManifestResourceNames()
             .Where(n => n.Contains(".Data.Seed.", StringComparison.Ordinal) && n.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -279,15 +293,18 @@ CREATE INDEX IF NOT EXISTS idx_chat_user_time ON chat_messages(user_id, created_
             }
 
             // 2) 复用预编译命令批量写入，避免上万词条逐条重建命令
-            await using var existsBook = conn.CreateCommand();
-            existsBook.Transaction = tx;
-            existsBook.CommandText = "SELECT COUNT(1) FROM wordbooks WHERE id = $id";
-            existsBook.Parameters.Add("$id", SqliteType.Text);
+            await using var maxPos = conn.CreateCommand();
+            maxPos.Transaction = tx;
+            maxPos.CommandText = "SELECT COALESCE(MAX(position), 0) FROM wordbook_words WHERE book_id = $b";
+            maxPos.Parameters.Add("$b", SqliteType.Text);
 
             await using var insBook = conn.CreateCommand();
             insBook.Transaction = tx;
             insBook.CommandText = @"INSERT INTO wordbooks(id, slug, title, description, level, tags, is_builtin, owner_user_id, created_at)
-VALUES($id, $slug, $title, $desc, $level, $tags, 1, NULL, $created)";
+VALUES($id, $slug, $title, $desc, $level, $tags, 1, NULL, $created)
+ON CONFLICT(id) DO UPDATE SET
+  slug = excluded.slug, title = excluded.title, description = excluded.description,
+  level = excluded.level, tags = excluded.tags";
             insBook.Parameters.Add("$id", SqliteType.Text);
             insBook.Parameters.Add("$slug", SqliteType.Text);
             insBook.Parameters.Add("$title", SqliteType.Text);
@@ -322,10 +339,6 @@ RETURNING id";
 
             foreach (var book in books)
             {
-                existsBook.Parameters["$id"].Value = book.Id;
-                var count = Convert.ToInt64(await existsBook.ExecuteScalarAsync(ct));
-                if (count > 0) continue;
-
                 insBook.Parameters["$id"].Value = book.Id;
                 insBook.Parameters["$slug"].Value = book.Slug;
                 insBook.Parameters["$title"].Value = book.Title;
@@ -335,7 +348,8 @@ RETURNING id";
                 insBook.Parameters["$created"].Value = now;
                 await insBook.ExecuteNonQueryAsync(ct);
 
-                var pos = 0;
+                maxPos.Parameters["$b"].Value = book.Id;
+                var pos = Convert.ToInt32(await maxPos.ExecuteScalarAsync(ct));
                 foreach (var w in book.Words)
                 {
                     var spelling = (w.Spelling ?? "").Trim();

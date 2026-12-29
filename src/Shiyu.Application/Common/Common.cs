@@ -17,6 +17,9 @@ public sealed class InMemoryEventBus : IEventBus
 {
     private readonly ConcurrentDictionary<Type, List<Delegate>> _handlers = new();
     private readonly object _lock = new();
+    private readonly IAppLogger? _log;
+
+    public InMemoryEventBus(IAppLogger? log = null) => _log = log;
 
     public void Publish<T>(T evt) where T : notnull
     {
@@ -28,7 +31,7 @@ public sealed class InMemoryEventBus : IEventBus
             if (d is Action<T> h)
             {
                 try { h(evt); }
-                catch { /* 订阅者异常不影响主流程 */ }
+                catch (Exception ex) { _log?.Error("事件订阅者异常", ex); /* 订阅者异常不影响主流程 */ }
             }
         }
     }

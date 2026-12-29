@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -74,16 +75,16 @@ public sealed partial class StatsViewModel : ObservableObject, IPageViewModel
         MasteryTotalText = dist.Total.ToString();
         MasterySegments = new List<DonutSegment>
         {
-            new(dist.Mastered, Brush("#1F6F5C")),
-            new(dist.Review, Brush("#D98E2B")),
-            new(dist.Learning, Brush("#5A6EA8")),
-            new(dist.New, Brush("#C9C3B6")),
+            new(dist.Mastered, Brush("PrimaryBrush")),
+            new(dist.Review, Brush("AmberBrush")),
+            new(dist.Learning, Brush("VioletBrush")),
+            new(dist.New, Brush("LineStrongBrush")),
         };
         MasteryLegend.Clear();
-        MasteryLegend.Add(new MasteryLegendItem("已掌握", dist.Mastered, "#1F6F5C"));
-        MasteryLegend.Add(new MasteryLegendItem("复习中", dist.Review, "#D98E2B"));
-        MasteryLegend.Add(new MasteryLegendItem("学习中", dist.Learning, "#5A6EA8"));
-        MasteryLegend.Add(new MasteryLegendItem("未学习", dist.New, "#C9C3B6"));
+        MasteryLegend.Add(new MasteryLegendItem("已掌握", dist.Mastered, "PrimaryBrush"));
+        MasteryLegend.Add(new MasteryLegendItem("复习中", dist.Review, "AmberBrush"));
+        MasteryLegend.Add(new MasteryLegendItem("学习中", dist.Learning, "VioletBrush"));
+        MasteryLegend.Add(new MasteryLegendItem("未学习", dist.New, "LineStrongBrush"));
         MasteryLegendText = $"{dist.Mastered} / {dist.Total}";
 
         HeatCells.Clear();
@@ -109,14 +110,14 @@ public sealed partial class StatsViewModel : ObservableObject, IPageViewModel
         foreach (var b in badges) Achievements.Add(b);
         AchievementHeadline = $"已经解锁 {badges.Count(b => b.Unlocked)} / {badges.Count} 枚徽章";
 
-        var dash = await _stats.GetDashboardAsync(user.Id);
-        LongestStreakText = $"最长连续 {dash.LongestStreakDays} 天";
+        LongestStreakText = $"最长连续 {d.LongestStreakDays} 天";
     }
 
-    private static Brush Brush(string hex) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+    private static Brush Brush(string resourceKey)
+        => System.Windows.Application.Current?.TryFindResource(resourceKey) as Brush ?? Brushes.Transparent;
 }
 
-public sealed record MasteryLegendItem(string Label, int Count, string ColorHex)
+public sealed record MasteryLegendItem(string Label, int Count, string BrushKey)
 {
-    public Brush Brush => new SolidColorBrush((Color)ColorConverter.ConvertFromString(ColorHex));
+    public Brush Brush => System.Windows.Application.Current?.TryFindResource(BrushKey) as Brush ?? Brushes.Transparent;
 }

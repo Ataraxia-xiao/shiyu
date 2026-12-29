@@ -113,7 +113,7 @@ public sealed class TestEnv : IDisposable
         AiCache = new SqliteAiCacheRepository(Db);
         Chats = new SqliteChatRepository(Db);
 
-        Profiles = new ProfileService(Users, Settings, Meta, new Pbkdf2PasswordHasher(), Clock);
+        Profiles = new ProfileService(Users, Settings, Meta, new Pbkdf2PasswordHasher(), Clock, Books);
         SettingsService = new SettingsService(Settings, new PlainSecretProtector(), new TestConfigResolver());
         Study = new StudyService(StudyRepo, Settings, Clock, Bus, Log);
         Wordbooks = new WordbookService(Books, Clock);
@@ -1236,7 +1236,7 @@ public class SoundFeedbackTests
     {
         using var svc = new ChimeSoundFeedbackService();
         Assert.True(svc.IsAvailable);
-        var dir = Path.Combine(Path.GetTempPath(), "shiyu-sfx");
+        var dir = Path.Combine(Path.GetTempPath(), "shiyu-sfx", Environment.ProcessId.ToString());
         foreach (var name in new[] { "correct.wav", "wrong.wav", "complete.wav" })
         {
             var path = Path.Combine(dir, name);
@@ -1260,6 +1260,139 @@ public class SoundFeedbackTests
         Assert.False(snapshot.Settings.SoundEnabled);
         await env.SettingsService.SaveSoundEnabledAsync(user, true);
         Assert.True((await env.SettingsService.GetSnapshotAsync(user)).Settings.SoundEnabled);
+    }
+}
+
+// ===================== 评审缺陷回归测试 =====================
+
+public class ReviewRegressionTests
+{
+    [Fact]
+    public void Csv_First_Data_Row_Containing_Word_Is_Not_Treated_As_Header()
+    {
+        var csv = "password,/ˈpɑːswɜːd/,n.,密码,Enter the password.,输入密码。,\n" +
+                  "apple,/ˈæpl/,n.,苹果,,,\n";
+        var (words, errors) = WordImportParser.Parse("words.csv", csv);
+        Assert.Empty(errors);
+        Assert.Equal(2, words.Count);
+        Assert.Equal("password", words[0].Spelling);
+    }
+
+    [Fact]
+    public void Lemma_Candidates_Prefer_Dropping_S_Before_Over_Trimming_Es()
+    {
+        var notes = SelectionWordExtractor.LemmaCandidates("notes");
+        Assert.Equal("note", notes[0]);
+        Assert.DoesNotContain("not", notes);
+
+        var cares = SelectionWordExtractor.LemmaCandidates("cares");
+        Assert.Equal("care", cares[0]);
+        Assert.DoesNotContain("car", cares);
+
+        Assert.Contains("bus", SelectionWordExtractor.LemmaCandidates("buses"));
+        Assert.Contains("watch", SelectionWordExtractor.LemmaCandidates("watches"));
+    }
+
+    [Fact]
+    public async Task Import_Into_Builtin_Book_Is_Rejected()
+    {
+        using var env = await TestEnv.CreateAsync();
+        var csv = "单词,音标,词性,中文释义\nalign,/əˈlaɪn/,v.,对齐\n";
+        var result = await env.Wordbooks.ImportAsync(ProfileService.LocalUserId, "book_bec_business", "words.csv", csv);
+        Assert.Equal(0, result.Added);
+        Assert.True(result.Failed > 0);
+        Assert.Contains("内置词书", result.Errors[0]);
+    }
+
+    [Fact]
+    public async Task Abandoned_Quick_Session_Does_Not_Unlock_Quick_Achievement()
+    {
+        using var env = await TestEnv.CreateAsync();
+        const string user = ProfileService.LocalUserId;
+        await env.Wordbooks.EnrollAsync(user, "book_bec_business");
+
+        var partial = await env.Study.CreateSessionAsync(user, 5, StudyMode.Quick);
+        Assert.True(partial.Cards.Count > 1);
+        await env.Study.SubmitReviewAsync(user, partial.SessionId, partial.Cards[0].Word.Id, "quick-partial", ReviewRating.Good, 1000);
+        await env.Study.FinishSessionAsync(user, partial.SessionId);
+        Assert.Equal(SessionStatus.Abandoned, (await env.StudyRepo.GetSessionAsync(partial.SessionId))!.Status);
+        Assert.DoesNotContain(await env.AchievementService.EvaluateAsync(user), b => b.Id == "quick_5" && b.Unlocked);
+
+        // 完成计划内全部卡片后才标记 Completed 并解锁极速复习徽章
+        var full = await env.Study.CreateSessionAsync(user, 5, StudyMode.Quick);
+        for (var i = 0; i < full.Cards.Count; i++)
+            await env.Study.SubmitReviewAsync(user, full.SessionId, full.Cards[i].Word.Id, $"quick-full-{i}", ReviewRating.Good, 1000);
+        await env.Study.FinishSessionAsync(user, full.SessionId);
+        Assert.Equal(SessionStatus.Completed, (await env.StudyRepo.GetSessionAsync(full.SessionId))!.Status);
+        Assert.Contains(await env.AchievementService.EvaluateAsync(user), b => b.Id == "quick_5" && b.Unlocked);
+    }
+
+    [Fact]
+    public async Task Data_Import_Skips_Invalid_Records_And_Reports_Counts()
+    {
+        using var env = await TestEnv.CreateAsync();
+        const string user = ProfileService.LocalUserId;
+        var word = (await env.Wordbooks.GetWordsAsync("book_bec_business"))[0];
+        var path = Path.Combine(env.Dir, "invalid.json");
+        await File.WriteAllTextAsync(path,
+            "{\"SchemaVersion\":1,\"States\":[{\"WordId\":\"x\",\"State\":99},{\"WordId\":\"w_missing\",\"State\":1}," +
+            $"{{\"WordId\":\"{word.Id}\",\"State\":1,\"EaseFactor\":2.5,\"IntervalDays\":1}}]," +
+            "\"Logs\":[{\"Id\":\"l1\",\"WordId\":\"w_missing\",\"Rating\":9,\"PrevState\":0,\"NextState\":1}]}");
+        var result = await env.Data.ImportAsync(user, path);
+        Assert.True(result.Success, result.Error);
+        Assert.Contains("学习状态 1 条", result.Value);
+        Assert.Contains("跳过 2 条", result.Value);
+        Assert.Contains("状态", result.Value);
+        // 前一条外键失败后，同一事务内的后续有效记录仍应导入成功
+        var state = await env.StudyRepo.GetStateAsync(user, word.Id);
+        Assert.NotNull(state);
+        Assert.Equal(WordState.Learning, state!.State);
+    }
+
+    [Fact]
+    public async Task Complete_Onboarding_Enrolls_Books_And_Saves_Settings()
+    {
+        using var env = await TestEnv.CreateAsync();
+        const string user = ProfileService.LocalUserId;
+        await env.Profiles.CompleteOnboardingAsync(user, new[] { "book_bec_business" }, 100, "高");
+        Assert.True(await env.Profiles.HasOnboardedAsync(user));
+        Assert.Contains("book_bec_business", await env.Books.GetEnrolledBookIdsAsync(user));
+        var settings = await env.SettingsService.GetAsync(user);
+        Assert.Equal(100, settings.DailyWords);
+        Assert.Equal("高", settings.Level);
+    }
+
+    [Fact]
+    public async Task Weekly_Accuracy_Counts_Hard_As_Correct()
+    {
+        using var env = await TestEnv.CreateAsync();
+        const string user = ProfileService.LocalUserId;
+        await env.Wordbooks.EnrollAsync(user, "book_bec_business");
+        var session = await env.Study.CreateSessionAsync(user, 15, StudyMode.Standard);
+        await env.Study.SubmitReviewAsync(user, session.SessionId, session.Cards[0].Word.Id, "acc-1", ReviewRating.Good, 1000);
+        await env.Study.SubmitReviewAsync(user, session.SessionId, session.Cards[1].Word.Id, "acc-2", ReviewRating.Hard, 1000);
+        await env.Study.SubmitReviewAsync(user, session.SessionId, session.Cards[2].Word.Id, "acc-3", ReviewRating.Again, 1000);
+        var overview = await env.Stats.GetOverviewAsync(user);
+        Assert.Equal(66.7, overview.WeeklyReport.Accuracy, 1);
+    }
+
+    [Fact]
+    public async Task Ai_Rate_Limit_Uses_Configured_Option_Value()
+    {
+        using var env = await TestEnv.CreateAsync();
+        const string user = ProfileService.LocalUserId;
+        await env.SettingsService.SaveAiConfigAsync(user, "https://example.invalid/v1", "sk-test-123456", "test-model", 30000);
+        var json = "{\"examples\":[{\"scene\":\"职场\",\"en\":\"We must meet the deadline.\",\"cn\":\"必须赶上截止日期。\"}],\"memoryTip\":\"死线\",\"confusable\":\"due 的区别\"}";
+        var llm = new CountingLlmProvider { Reply = _ => json };
+        var ai = new AiService(llm, new TestConfigResolver(), env.Settings, env.Books, env.Books, env.AiCache, env.StudyRepo, env.Meta, env.Clock, env.Log, new AiOptions(1, 4));
+        var words = await env.Wordbooks.GetWordsAsync("book_bec_business");
+
+        var first = await ai.ExplainWordAsync(user, words[0].Id);
+        Assert.False(first.Degraded);
+        // 配置为 1 次/分钟：第二个不同词应触发本地限流并降级，不再请求上游
+        var second = await ai.ExplainWordAsync(user, words[1].Id);
+        Assert.True(second.Degraded);
+        Assert.Equal(1, llm.Calls);
     }
 }
 

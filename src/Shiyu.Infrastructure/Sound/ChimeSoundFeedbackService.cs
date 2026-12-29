@@ -21,6 +21,7 @@ public sealed class ChimeSoundFeedbackService : ISoundFeedbackService, IDisposab
     private readonly string? _correctPath;
     private readonly string? _wrongPath;
     private readonly string? _completePath;
+    private readonly string? _tempDir;
 
     public bool Enabled { get; set; } = true;
 
@@ -30,8 +31,10 @@ public sealed class ChimeSoundFeedbackService : ISoundFeedbackService, IDisposab
     {
         try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "shiyu-sfx");
+            // 每个进程使用独立临时目录，避免多实例互相覆盖/占用 wav 文件
+            var dir = Path.Combine(Path.GetTempPath(), "shiyu-sfx", Environment.ProcessId.ToString());
             Directory.CreateDirectory(dir);
+            _tempDir = dir;
             _correctPath = WriteWaveFile(dir, "correct.wav", CreateWave(BuildCorrect(), peak: 0.82));
             _wrongPath = WriteWaveFile(dir, "wrong.wav", CreateWave(BuildWrong(), peak: 0.45));
             _completePath = WriteWaveFile(dir, "complete.wav", CreateWave(BuildComplete(), peak: 0.82));
@@ -53,6 +56,10 @@ public sealed class ChimeSoundFeedbackService : ISoundFeedbackService, IDisposab
     public void Dispose()
     {
         try { PlaySound(null, IntPtr.Zero, 0); } catch { }
+        if (_tempDir is not null)
+        {
+            try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        }
     }
 
     private void Play(string? path)

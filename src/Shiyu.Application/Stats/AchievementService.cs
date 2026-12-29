@@ -87,11 +87,4 @@ public sealed class AchievementService
 
     public async Task MarkAiChatAsync(string userId, CancellationToken ct = default)
         => await _meta.SetAsync(AiChatFlagPrefix + userId, "1", ct);
-
-    public async Task IncrementWritingAsync(string userId, CancellationToken ct = default)
-    {
-        var key = WritingCounterPrefix + userId;
-        var cur = int.TryParse(await _meta.GetAsync(key, ct), out var v) ? v : 0;
-        await _meta.SetAsync(key, (cur + 1).ToString(), ct);
-    }
 }

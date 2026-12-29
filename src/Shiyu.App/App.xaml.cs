@@ -32,22 +32,39 @@ public partial class App : System.Windows.Application
         try
         {
             Services = BuildServices();
-            Task.Run(async () =>
-            {
-                await Services.GetRequiredService<DatabaseInitializer>().InitializeAsync();
-                await Services.GetRequiredService<ProfileService>().EnsureLocalProfileAsync();
-            }).GetAwaiter().GetResult();
+            WireEvents(Services);
+            // 窗口先展示，数据库建库/种子数据在 MainViewModel.InitializeAsync 中异步完成，避免启动阻塞 UI 线程
+            var window = new MainWindow { DataContext = Services.GetRequiredService<MainViewModel>() };
+            MainWindow = window;
+            window.Show();
         }
         catch (Exception ex)
         {
             MessageBox.Show("拾语启动失败：" + ex.Message, "拾语", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
-            return;
         }
+    }
 
-        var window = new MainWindow { DataContext = Services.GetRequiredService<MainViewModel>() };
-        MainWindow = window;
-        window.Show();
+    private static void WireEvents(IServiceProvider services)
+    {
+        var bus = services.GetRequiredService<IEventBus>();
+        var achievements = services.GetRequiredService<AchievementService>();
+        var log = services.GetRequiredService<IAppLogger>();
+        // 每次提交评分后异步评估成就，避免用户必须打开统计页才解锁徽章
+        bus.Subscribe<ReviewCompletedEvent>(evt =>
+        {
+            _ = Task.Run(async () =>
+            {
+                try { await achievements.EvaluateAsync(evt.UserId); }
+                catch (Exception ex) { log.Error("成就自动评估失败", ex); }
+            });
+        });
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { (Services as IDisposable)?.Dispose(); } catch { }
+        base.OnExit(e);
     }
 
     private static IServiceProvider BuildServices()
@@ -59,8 +76,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<DatabaseInitializer>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IAppLogger>(_ => new FileAppLogger(AppPaths.LogDirectory));
-        services.AddSingleton<IEventBus, InMemoryEventBus>();
-        services.AddSingleton<ICacheStore, MemoryCacheStore>();
+        services.AddSingleton<IEventBus>(sp => new InMemoryEventBus(sp.GetRequiredService<IAppLogger>()));
         services.AddSingleton<AppNavigation>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ISecretProtector, DpapiSecretProtector>();
@@ -84,7 +100,10 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IDictionaryStore, EmbeddedDictionary>();
 
         // 应用服务
-        services.AddSingleton<ProfileService>();
+        services.AddSingleton(sp => new ProfileService(
+            sp.GetRequiredService<IUserRepository>(), sp.GetRequiredService<ISettingsRepository>(),
+            sp.GetRequiredService<IAppMetaRepository>(), sp.GetRequiredService<IPasswordHasher>(),
+            sp.GetRequiredService<IClock>(), sp.GetRequiredService<IWordbookRepository>()));
         services.AddSingleton<SettingsService>();
         services.AddSingleton<StudyService>();
         services.AddSingleton<WordbookService>();
@@ -92,7 +111,10 @@ public partial class App : System.Windows.Application
         services.AddSingleton<StatsService>();
         services.AddSingleton<AchievementService>();
         services.AddSingleton<AiService>();
-        services.AddSingleton<DataTransferService>();
+        services.AddSingleton(sp => new DataTransferService(
+            sp.GetRequiredService<IStudyRepository>(), sp.GetRequiredService<IChatRepository>(),
+            sp.GetRequiredService<IAchievementRepository>(), sp.GetRequiredService<IClock>(),
+            sp.GetRequiredService<IAppMetaRepository>(), sp.GetRequiredService<IAiCacheRepository>()));
 
         // 视图模型
         services.AddSingleton<MainViewModel>();

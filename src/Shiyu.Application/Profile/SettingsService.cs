@@ -7,8 +7,6 @@ namespace Shiyu.Application.Profile;
 /// <summary>设置读写：偏好设置 + AI 配置（API Key 经 DPAPI 加密保存，界面只显示掩码）。</summary>
 public sealed class SettingsService
 {
-    private const string ApiKeyMaskPrefix = "sk-****";
-
     private readonly ISettingsRepository _repo;
     private readonly ISecretProtector _secret;
     private readonly IAiConfigResolver _resolver;
@@ -30,6 +28,13 @@ public sealed class SettingsService
         s.Level = string.IsNullOrWhiteSpace(level) ? "中" : level.Trim();
         s.Theme = string.IsNullOrWhiteSpace(theme) ? "Light" : theme.Trim();
         s.NewWordsPerSession = Math.Clamp(newWordsPerSession, 0, 80);
+        await _repo.UpsertAsync(s, ct);
+    }
+
+    public async Task SaveDailyMinutesAsync(string userId, int dailyMinutes, CancellationToken ct = default)
+    {
+        var s = await GetAsync(userId, ct);
+        s.DailyMinutes = Math.Clamp(dailyMinutes, 1, 240);
         await _repo.UpsertAsync(s, ct);
     }
 
@@ -86,6 +91,9 @@ public sealed class SettingsService
     {
         if (key.Length <= 4) return "****";
         var tail = key[^4..];
-        return ApiKeyMaskPrefix + tail;
+        // 保留常见前缀（如 sk-），不硬编码假定所有 Key 都以 sk- 开头
+        var dash = key.IndexOf('-');
+        if (dash is >= 1 and <= 4) return key[..(dash + 1)] + "****" + tail;
+        return "****" + tail;
     }
 }

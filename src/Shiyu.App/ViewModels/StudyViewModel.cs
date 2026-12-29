@@ -45,6 +45,7 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
     private DateTimeOffset _startTime;
     private bool _submitting;
     private bool _isWordPlan;
+    private bool _sessionClosed = true;
 
     [ObservableProperty] private int budgetMinutes = 15;
     [ObservableProperty] private int budgetWords;
@@ -140,6 +141,11 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
 
     public async Task InitializeAsync(object? arg)
     {
+        // 若上一轮会话尚未结算（例如直接重新进入学习页），先关闭旧会话并停止旧计时器
+        await CloseSessionIfOpenAsync();
+        _timer.Stop();
+        _speech.Stop();
+
         var start = arg as StudyStartArg ?? new StudyStartArg(15, StudyMode.Standard);
         BudgetMinutes = start.Minutes;
         BudgetWords = start.WordTarget;
@@ -171,6 +177,7 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
             ? await _study.CreateWordSessionAsync(_userId, BudgetWords, Mode)
             : await _study.CreateSessionAsync(_userId, BudgetMinutes, Mode);
         _sessionId = session.SessionId;
+        _sessionClosed = false;
         _cards.Clear();
         _cards.AddRange(session.Cards);
         _requeued.Clear();
@@ -677,8 +684,25 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
     private async Task ExitStudy()
     {
         if (IsFinished || !HasCards) { _nav.Go("dashboard", null); return; }
-        if (_index > 0) await FinishInternalAsync();
-        else { _timer.Stop(); _nav.Go("dashboard", null); }
+        if (_index > 0) { await FinishInternalAsync(); return; }
+        await CloseSessionIfOpenAsync();
+        _nav.Go("dashboard", null);
+    }
+
+    /// <summary>页面卸载（切换导航）时调用：停止计时器并结算未完成的会话（按服务层判定记为 Abandoned）。</summary>
+    public async Task OnLeaveAsync()
+    {
+        _speech.Stop();
+        await CloseSessionIfOpenAsync();
+    }
+
+    private async Task CloseSessionIfOpenAsync()
+    {
+        _timer.Stop();
+        if (_sessionClosed || string.IsNullOrEmpty(_sessionId)) return;
+        _sessionClosed = true;
+        try { await _study.FinishSessionAsync(_userId, _sessionId); }
+        catch { /* 离开页面时结算失败不影响后续导航 */ }
     }
 
     private async Task FinishInternalAsync()
@@ -687,6 +711,7 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
         _speech.Stop();
         ProgressPercent = 100;
         CounterText = $"{_cards.Count} / {_cards.Count}";
+        _sessionClosed = true;
         var summary = await _study.FinishSessionAsync(_userId, _sessionId);
         SumTotal = summary.ReviewedCount;
         SumNew = summary.NewCount;
@@ -722,9 +747,6 @@ public sealed partial class StudyViewModel : ObservableObject, IPageViewModel
 
     [RelayCommand]
     private void GoAi() => _nav.Go("ai", null);
-
-    [RelayCommand]
-    private void CloseSummary() => IsFinished = false;
 }
 
 public sealed record ReviewSessionFinishedEvent(SessionSummary Summary);
